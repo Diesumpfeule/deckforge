@@ -1,0 +1,52 @@
+# deckforge buttons – one [[app]] per tile, started with `swaymsg exec`.
+# Icons are Nerd Font glyphs or emoji. Restarting is not needed; reload the page.
+
+[[app]]
+label = "LibreWolf"
+icon = "🌐"
+command = "librewolf"
+
+[[app]]
+label = "Steam"
+icon = "🎮"
+command = "steam"
+
+[[app]]
+label = "Discord"
+icon = "💬"
+command = "flatpak run com.discordapp.Discord"
+
+[[app]]
+label = "Prism"
+icon = "⛏"
+command = "flatpak run org.prismlauncher.PrismLauncher"
+
+[[app]]
+label = "Heroic"
+icon = "🦸"
+command = "heroic"
+
+[[app]]
+label = "VSCodium"
+icon = "📝"
+command = "flatpak run com.vscodium.codium"
+
+[[app]]
+label = "Terminal"
+icon = "⌨"
+command = "kitty"
+
+[[app]]
+label = "Dateien"
+icon = "📁"
+command = "thunar"
+
+[[app]]
+label = "Obsidian"
+icon = "🗒"
+command = "flatpak run md.obsidian.Obsidian"
+
+[[app]]
+label = "Daz Studio"
+icon = "🧍"
+command = "/home/owl/.local/bin/daz3d studio"
