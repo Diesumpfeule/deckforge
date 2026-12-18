@@ -121,6 +121,7 @@ class Runner:
         if r.ok:
             d = devices.load(self.serial)
             d["autostart"] = True
+            d["app_sha"] = devices.apk_sha()
             devices.save(self.serial, d)
 
     # ── debloat ──

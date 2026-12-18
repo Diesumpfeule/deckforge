@@ -9,7 +9,11 @@
   const bridge = typeof window.deck?.awake === "function" ? window.deck : null;
   const post = (path, body) => fetch(path, {method: "POST", headers: {"X-Deckforge": "1", "Content-Type": "application/json"},
                                             body: JSON.stringify(body || {})});
-  const getJSON = async path => (await fetch(path, {signal: AbortSignal.timeout(6000)})).json();
+  // a timeout by hand: older Android WebViews (before Chrome 103) can't make one from AbortSignal
+  const getJSON = async path => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 6000);
+    try { return await (await fetch(path, {signal: ctl.signal})).json(); } finally { clearTimeout(timer); }
+  };
 
   let cfg = null, page = 0, view = null, online = true, wake = null, rev = null, lookKey = "";
   const orient = () => innerHeight > innerWidth ? "portrait" : "landscape";
@@ -78,11 +82,12 @@
   });
 
   // ── stats, look, layout changes ──
-  let last = null;
+  let last = null, build = "";
   async function poll() {
     try {
       const d = await getJSON(`/api/stats?device=${encodeURIComponent(device)}`);
-      last = d; DF.remember(d);
+      if (build && d.build && d.build !== build) return location.reload();   // deckforge was updated
+      build = d.build; last = d; DF.remember(d);
       if (!online) { online = true; $("offline").style.display = "none"; await load(); }
       if (rev !== null && d.rev !== rev && $("editor").hidden) await load();
       rev = d.rev;

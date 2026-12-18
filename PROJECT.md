@@ -15,6 +15,7 @@ Stream deck, system monitor, screensaver and second screen for an old Android ph
 | `deckforge/look.py` | Palette from swayforge/hyprforge or bundled theme, style from the desktop bar layout, overrides |
 | `deckforge/actions.py` | Tile actions (`cmd`, `wm`, `keys` via wtype, `media`, `page`, `display`, `screensaver`) |
 | `deckforge/stats.py`, `terms.py` | CPU/GPU/RAM/disks/net/media samples; btop in tmux → HTML; cava raw stream |
+| `deckforge/update.py` | Version names and one-click update like swayforge (git pull with stash/backup branch, `install.sh --update`, detached because the server restarts) |
 | `deckforge/gui.py` | Window: GTK4 + WebKit 6, else a Chromium `--app` window, else the browser |
 | `deckforge/web/` | Plain JS/CSS, no build: `deck.*` (device page), `editor.*` (layout editor, PC and device), `pc.*` (PC app), `widgets.js`, `grid.js` |
 | `deckforge/data/` | Default buttons, debloat groups (75 packages), 26 themes from swayforge |
@@ -37,13 +38,19 @@ Loopback only; Host header check; POSTs need `X-Deckforge: 1`; PC API needs the 
 - Unit/integration tests with a fake adb/compositor (setup, undo, reinstall on key mismatch, Sway/Hyprland second screen, wtype, look, server auth), UI tests in headless Chrome (deck, device editor with PIN, PC editor add/drag/save, look).
 - v1 ran on a Galaxy A51 (Android 13) with Sway.
 
+## Old WebViews
+
+A Galaxy Tab A7 (Android 12, no Play Store updates) has WebView 99. Device-side files (`deck.*`, `editor.*`, `widgets.js`, `grid.js`, `common.css`) must not use newer features: no `AbortSignal.timeout`, no container query units (tiles get `--cw`/`--ch` from a ResizeObserver), no `color-mix()` (the CSS uses `var(--mx-<a>-<b>-<percent>)`, computed in `widgets.js`). `tests/test_update.py` checks this.
+
 ## Unverified / open
 
 - v2 has **not** run on a real device, real Sway/Hyprland session, wayvnc or AVNC yet.
 - Hyprland headless output and monitor rule syntax (Lua config via `hyprctl eval`, fallback `keyword monitor`).
 - AVNC touch/keyboard behaviour on the second screen; wayvnc keyboard layout from `localectl`.
 - Samsung `protect_battery` and power settings on other makers.
-- The APK from CI is signed with a throwaway key unless the signing secrets are set.
+- The APK from CI is signed with a throwaway key unless the signing secrets are set. CI only publishes it when `android/` changed; devices get it when its SHA-256 differs from the one they got last.
+- Dark drop-down lists in the WebKitGTK window rely on `gtk-application-prefer-dark-theme`.
+- The update flow ran in tests with a local git remote, not yet on a real install.
 - Cases are not printed.
 
 ## Ideas

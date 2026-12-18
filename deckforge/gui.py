@@ -41,6 +41,17 @@ def ensure_server() -> bool:
     return False
 
 
+def _dark() -> bool:
+    """Is the current look dark? (by the brightness of its background colour)"""
+    from . import look
+    c = str(look.current().get("colors", {}).get("base", "#000000")).lstrip("#")
+    try:
+        r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return True
+    return r * .299 + g * .587 + b * .114 < 128
+
+
 def _webkit() -> bool:
     try:
         import gi
@@ -52,6 +63,13 @@ def _webkit() -> bool:
     app = Gtk.Application(application_id="local.deckforge.App")
 
     def activate(a):
+        # drop-down lists and other native bits follow the GTK theme: dark when deckforge's look is dark
+        gtk = Gtk.Settings.get_default()
+        if gtk is not None:
+            try:
+                gtk.set_property("gtk-application-prefer-dark-theme", _dark())
+            except TypeError:
+                pass
         win = Gtk.ApplicationWindow(application=a, title="deckforge")
         win.set_default_size(1280, 820)
         view = WebKit.WebView()

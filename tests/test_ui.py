@@ -80,8 +80,13 @@ class Pages(unittest.TestCase):
 
     def test_deck(self):
         p = self.page(1280, 600)
+        p.add_init_script("delete AbortSignal.timeout")          # like an older Android WebView (Chrome < 103)
         p.goto(f"http://localhost:{self.port}/?device=*")
         p.wait_for_selector("#grid .tile.btn")
+        css = p.evaluate("""() => [getComputedStyle(document.documentElement).getPropertyValue('--mx-accent-clear-12').trim(),
+                                   document.querySelector('#grid .tile').style.getPropertyValue('--cw')]""")
+        self.assertRegex(css[0], r"^rgba\(\d+,\d+,\d+,0\.12\)$")
+        self.assertRegex(css[1], r"^\d+(\.\d+)?px$")
         self.assertEqual(p.locator("#nav button:not(.tool)").count(), 5)
         p.locator("#grid .tile.btn").first.click()
         p.wait_for_timeout(300)

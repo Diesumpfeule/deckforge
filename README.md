@@ -18,7 +18,11 @@ Fedora with Sway or Hyprland:
 git clone https://github.com/Diesumpfeule/deckforge && cd deckforge && ./install.sh
 ```
 
-This one command installs the missing packages, the `deckforge` command, a menu entry, the autostart for Sway/Hyprland and downloads the Android app (built by CI – no Android SDK needed). Run it again to update.
+This one command installs the missing packages, the `deckforge` command, a menu entry, the autostart for Sway/Hyprland and downloads the Android app (built by CI – no Android SDK needed).
+
+## Updates
+
+**Settings → Updates** in the PC app shows the installed version (with a name like swayforge's, e.g. “Silver Otter”) and checks GitHub; ⬆ next to *Settings* means there is a new one. **Update now** pulls the newest version into the folder you installed from – your own changes there are kept with `git stash` – runs `install.sh --update` and restarts deckforge. Open windows and the devices reload by themselves; a newer Android app is put on the devices over USB. New packages need your password once: then run `./install.sh` in a terminal.
 
 Then on the device: enable **Developer options → USB debugging**, plug it in and allow this PC. The deckforge window shows the device and offers the setup.
 
@@ -87,7 +91,7 @@ deckforge display on|off SERIAL
 
 ## Android app
 
-The app is a fullscreen WebView (`local.deckforge`) that keeps the screen on only while the PC answers. CI builds it on every push and publishes it as the release [`latest`](https://github.com/Diesumpfeule/deckforge/releases/tag/latest).
+Works with old devices too: the device page avoids web features newer than the WebView of Android 11/12 devices without updates (tested down to Chrome 99 features). The app is a fullscreen WebView (`local.deckforge`) that keeps the screen on only while the PC answers. CI builds it on every push and publishes it as the release [`latest`](https://github.com/Diesumpfeule/deckforge/releases/tag/latest).
 
 Without a signing key, CI signs every build with a new key, so an update reinstalls the app (deckforge does that by itself; app settings on the device are lost, your layout is on the PC). For a fixed key, create it **on your own PC** and add it as repository secrets `DECKFORGE_KEYSTORE_B64` (base64 of the keystore), `DECKFORGE_KEYSTORE_PASSWORD` and `DECKFORGE_KEY_ALIAS`:
 
@@ -110,7 +114,7 @@ Building locally (needs JDK + Android build-tools): `android/build.sh`.
 | `~/.config/deckforge/look.json` | Look settings |
 | `~/.config/deckforge/prefs.json` | Screensaver, clock, burn-in protection |
 | `~/.config/deckforge/devices/` | One file per device: settings and the setup journal |
-| `~/.local/share/deckforge/` | The installed app and the Android APK |
+| `~/.local/share/deckforge/` | The installed app, the Android APK and the last update's log |
 
 ## Disclaimer
 

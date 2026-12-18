@@ -20,6 +20,11 @@ OLD_BUTTONS = CONF / "buttons.json"       # deckforge 1 – taken over into the 
 DATA = XDG_DATA / "deckforge"
 APK = DATA / "deckforge.apk"              # the Android app (downloaded by install.sh, or built)
 CACHE = DATA / "cache"                    # AVNC for the second screen
+APP = DATA / "app"                        # the installed copy (install.sh); version.json says which commit
+SRC = DATA / "src"                        # where updates clone to when the installing copy is gone
+UPDATE_LOG = DATA / "update.log"          # the last update's output
+UPDATE_RESULT = DATA / "update.result"    # its exit code, written when it is done
+UPDATE_PID = RUNTIME / "deckforge-update.pid"
 # hyprforge first: after switching from swayforge both may exist, the newer one wins (see look.py)
 PALETTES = {"hyprforge": XDG_DATA / "hyprforge/generated/palette.json",
             "swayforge": XDG_DATA / "swayforge/generated/palette.json"}

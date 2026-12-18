@@ -25,6 +25,19 @@ def new_pc_token() -> str:
     return token
 
 
+def session_token() -> str:
+    """The token of this login session: kept when the server restarts (after an update, say), so an
+    open deckforge window goes on working. $XDG_RUNTIME_DIR is emptied at logout."""
+    try:
+        st = paths.TOKEN.stat()
+        tok = paths.TOKEN.read_text().strip()
+        if st.st_uid == os.getuid() and not st.st_mode & 0o077 and len(tok) >= 24:
+            return tok
+    except OSError:
+        pass
+    return new_pc_token()
+
+
 def pc_token() -> str:
     try:
         return paths.TOKEN.read_text().strip()

@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from . import __version__, actions, adb, auth, compositor, devices, display, layouts, look, paths, prefs, setup, stats, terms
+from . import __version__, actions, adb, auth, compositor, devices, display, layouts, look, paths, prefs, setup, stats, terms, update
 from .system import have, run
 
 STATIC = re.compile(r"^/static/([a-z0-9_-]+\.(?:js|css|svg|html))$")
@@ -32,13 +32,14 @@ class Deckforge:
     def __init__(self, port: int, pc_port: int) -> None:
         self.port, self.pc_port = port, pc_port
         self.pin = auth.Pin()
-        self.token = auth.new_pc_token()
+        self.token = auth.session_token()
         self.manager = devices.Manager(port, on_leave=self.device_left)
         self.terms = {"btop": terms.Terminal("btop", ["btop", "--force-utf"], [])}
         self.lock = threading.Lock()
         self.jobs: dict[str, dict] = {}
         self._stats = (0.0, None)
         self.started = time.time()
+        self.build = update.build()
 
     def device_left(self, serial: str) -> None:
         display.stop(serial, log=lambda *_: None, back_to_deck=False)
@@ -179,7 +180,7 @@ class Base(BaseHTTPRequestHandler):
     def common_get(self, path: str, q: dict) -> bool:
         if path == "/api/stats":
             serial = q.get("device", "")
-            self.json({**self.df.stats(), "look": look.current(), "rev": revision(serial),
+            self.json({**self.df.stats(), "look": look.current(), "rev": revision(serial), "build": self.df.build,
                        "display": serial in display.active() if serial else False})
         elif path == "/api/cava":
             self.cava()
@@ -287,6 +288,8 @@ class PcHandler(Base):
             return self.json({"fonts": look.fonts()})
         if path == "/api/prefs":
             return self.json({"prefs": prefs.load(), "savers": prefs.SAVERS})
+        if path == "/api/update":
+            return self.json(update.status(check=q.get("check") == "1"))
         if path.startswith("/api/job/"):
             j = self.df.jobs.get(path[9:])
             return self.json(j or {"error": "no such job"}, 200 if j else 404)
@@ -310,7 +313,7 @@ class PcHandler(Base):
                         "info": info, "name": d["name"], "orientation": d["orientation"],
                         "autostart": d["autostart"], "display": d["display"], "display_on": serial in shown,
                         "setup_done": d["setup"].get("done", False), "changes": len(d["setup"].get("journal") or [])})
-        return {"version": __version__, "devices": out, "wm": compositor.which(), "adb": have("adb"),
+        return {"version": __version__, "build": self.df.build, "devices": out, "wm": compositor.which(), "adb": have("adb"),
                 "display_missing": display.missing(), "apk": paths.APK.is_file(),
                 "ports": {"deck": self.df.port, "pc": self.df.pc_port}}
 
@@ -332,6 +335,9 @@ class PcHandler(Base):
         if path == "/api/pin/reset":
             self.df.pin.reset()
             return self.json({"ok": True})
+        if path == "/api/update":
+            why = update.start()
+            return self.json({"error": why} if why else {"ok": True}, 409 if why else 200)
         m = re.match(r"^/api/device/([A-Za-z0-9._:-]{1,64})/(setup|restore|display|settings|open|forget)$", path)
         if not m:
             return self.json({"error": "not found"}, 404)

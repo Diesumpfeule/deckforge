@@ -6,6 +6,7 @@
 #
 #   ./install.sh            install or update
 #   ./install.sh --no-deps  skip the package check
+#   ./install.sh --update   no questions, no new window (what "Update" in the deckforge app runs)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,9 +18,9 @@ APK_URL="https://github.com/Diesumpfeule/deckforge/releases/download/latest/deck
 
 bold() { printf '\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
-DEPS=1
+DEPS=1 UPDATE=0
 for a in "$@"; do
-  case "$a" in --no-deps) DEPS=0 ;; *) fail "Unknown option: $a" ;; esac
+  case "$a" in --no-deps) DEPS=0 ;; --update) UPDATE=1 ;; *) fail "Unknown option: $a" ;; esac
 done
 [ "$(id -u)" -ne 0 ] || fail "Please run as your normal user – sudo is asked for when needed."
 command -v python3 >/dev/null || fail "python3 is needed."
@@ -33,7 +34,11 @@ if [ "$DEPS" -eq 1 ]; then
     for p in "${PKGS[@]}"; do rpm -q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done
     if [ ${#MISSING[@]} -gt 0 ]; then
       bold "Installing what's missing: ${MISSING[*]}"
-      sudo dnf install -y --skip-unavailable "${MISSING[@]}" || echo "  some packages could not be installed – the rest works"
+      if [ "$UPDATE" -eq 1 ] && ! sudo -n true 2>/dev/null; then
+        echo "  can't ask for your password here – run ./install.sh in a terminal once to add them"
+      else
+        sudo dnf install -y --skip-unavailable "${MISSING[@]}" || echo "  some packages could not be installed – the rest works"
+      fi
     fi
   else
     echo "Not Fedora: please install these yourself: ${PKGS[*]} (names differ per distribution)"
@@ -46,8 +51,9 @@ rm -rf "$NEW" && mkdir -p "$NEW" "$(dirname "$BIN")"
 cp -r "$HERE/deckforge" "$NEW/"
 find "$NEW" -name __pycache__ -prune -exec rm -rf {} +
 python3 -m compileall -q "$NEW" >/dev/null || { rm -rf "$NEW"; fail "Syntax error in the new version – the installed one is unchanged."; }
-commit="$(git -C "$HERE" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-printf '{"commit": "%s", "date": "%s", "source": "%s"}\n' "$commit" "$(date -Iseconds)" "$HERE" > "$NEW/version.json"
+commit="$(git -C "$HERE" rev-parse HEAD 2>/dev/null || echo unknown)"
+date="$(git -C "$HERE" log -1 --format=%cs 2>/dev/null || date +%F)"
+printf '{"commit": "%s", "date": "%s", "source": "%s"}\n' "$commit" "$date" "$HERE" > "$NEW/version.json"
 rm -rf "$APP.old"; [ -d "$APP" ] && mv "$APP" "$APP.old"; mv "$NEW" "$APP"; rm -rf "$APP.old"
 
 cat > "$BIN" <<EOF
@@ -99,7 +105,15 @@ else
   echo "  not downloaded now (offline?) – Set up tries again, or build it: android/build.sh && cp android/build/deckforge.apk $DATA/"
 fi
 
-if [ -n "${SWAYSOCK:-}${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+if [ "$UPDATE" -eq 1 ]; then
+  if pgrep -f 'python3 -m deckforge serve' >/dev/null; then
+    pkill -f 'python3 -m deckforge serve' || true
+    sleep 0.5
+    setsid -f "$BIN" serve >/dev/null 2>&1
+    echo "  server restarted – open windows and devices load the new version"
+  fi
+  bold "Done – deckforge is updated (${commit:0:7})."
+elif [ -n "${SWAYSOCK:-}${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
   pkill -f 'python3 .*deckforge.py' 2>/dev/null || true                     # deckforge 1
   pkill -f 'python3 -m deckforge serve' 2>/dev/null || true
   sleep 0.5

@@ -1,6 +1,7 @@
 """The phones and tablets: what deckforge knows about each, and the loop that notices them on USB."""
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
 
@@ -8,13 +9,40 @@ from . import adb, paths
 from .store import read_json, write_json
 
 ORIENTATIONS = ("auto", "landscape", "portrait")
-DEFAULT = {"name": "", "orientation": "landscape", "autostart": True, "setup": {"done": False, "journal": []},
+DEFAULT = {"name": "", "orientation": "landscape", "autostart": True, "app_sha": "", "setup": {"done": False, "journal": []},
            "display": {"side": "right", "scale": 0, "fps": 60, "resolution": "native"}}
 SERIAL = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 
 
 def _file(serial: str):
     return paths.DEVICES / (re.sub(r"[^A-Za-z0-9._-]", "_", serial) + ".json")
+
+
+_sha: dict = {}
+
+
+def apk_sha() -> str:
+    """Fingerprint of the downloaded Android app ('' when there is none)."""
+    try:
+        st = paths.APK.stat()
+    except OSError:
+        return ""
+    key = (st.st_mtime_ns, st.st_size)
+    if _sha.get("key") != key:
+        _sha.update(key=key, sha=hashlib.sha256(paths.APK.read_bytes()).hexdigest())
+    return _sha["sha"]
+
+
+def update_app(serial: str, d: dict) -> None:
+    """A newer deckforge app was downloaded (update): put it on the device that has the old one."""
+    sha = apk_sha()
+    if not sha or d.get("app_sha") == sha:
+        return
+    r = adb.install(serial, paths.APK, adb.APP_ID)
+    print(f"deckforge: {serial}: app {'updated' if r.ok else 'update failed: ' + (r.err or r.out)[-200:]}", flush=True)
+    if r.ok:
+        d["app_sha"] = sha
+        save(serial, d)
 
 
 def load(serial: str) -> dict:
@@ -98,6 +126,8 @@ class Manager:
             d["info"] = info
             save(serial, d)
             new[serial] = {"status": "device", "info": info}
+            if info.get("app"):
+                update_app(serial, d)
             if d["autostart"]:
                 adb.wake(serial)
                 adb.open_deck(serial, self.port, d["orientation"])

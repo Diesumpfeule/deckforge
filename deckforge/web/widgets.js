@@ -11,9 +11,40 @@ const DF = (() => {
 
   // ── look ──────────────────────────────────────────────────────────
   let fontKey = "";
+  // colour mixes the CSS uses as var(--mx-<a>-<b>-<percent>), computed here because older Android
+  // WebViews can't mix colours in CSS; <b> may also be black, white or clear (transparent)
+  const probe = document.createElement("canvas").getContext("2d");
+  function rgba(c) {
+    probe.fillStyle = "#000"; probe.fillStyle = c || "#000";
+    const v = probe.fillStyle;                              // "#rrggbb" or "rgba(r, g, b, a)"
+    if (v[0] === "#") return [1, 3, 5].map(i => parseInt(v.slice(i, i + 2), 16)).concat(1);
+    const n = v.match(/[\d.]+/g).map(Number);
+    return [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+  }
+  const MIX = /--mx-([a-z0-9]+)-([a-z0-9]+)-(\d+)/g;
+  function setMixes(s) {
+    const names = new Set();
+    for (const sheet of document.styleSheets) {
+      let rules = [];
+      try { rules = sheet.cssRules; } catch (e) {}
+      for (const r of rules) for (const m of r.cssText.matchAll(MIX)) names.add(m[0]);
+    }
+    const col = k => k === "black" ? [0, 0, 0, 1] : k === "white" ? [255, 255, 255, 1] : k === "clear" ? null : rgba(css(k));
+    for (const name of names) {
+      const [, a, b, p] = name.match(/--mx-([a-z0-9]+)-([a-z0-9]+)-(\d+)/), f = p / 100, A = col(a), B = col(b);
+      const c = A.slice(0, 3).map((x, i) => Math.round(B ? x * f + B[i] * (1 - f) : x));
+      const alpha = B ? A[3] * f + B[3] * (1 - f) : A[3] * f;
+      s.setProperty(name, `rgba(${c.join(",")},${+alpha.toFixed(3)})`);
+    }
+  }
+
   function applyLook(look, container, fontUrl) {
     const s = document.documentElement.style;
     for (const [k, v] of Object.entries(look.colors || {})) s.setProperty("--" + k, v);
+    setMixes(s);
+    // form controls and scrollbars dark or light like the theme
+    const bg = rgba(css("base"));
+    s.setProperty("color-scheme", bg[0] * .299 + bg[1] * .587 + bg[2] * .114 < 128 ? "dark" : "light");
     for (const [k, v] of Object.entries(look.bevel || {})) s.setProperty("--bv-" + k, v);
     s.setProperty("--radius", (look.radius ?? 6) + "px");
     s.setProperty("--gap", (look.gap ?? 6) + "px");
@@ -281,6 +312,14 @@ const DF = (() => {
   };
 
   // ── a tile of any kind ────────────────────────────────────────────
+  // each tile's size in px as --cw/--ch for the CSS (older WebViews have no container query units)
+  const sizes = typeof ResizeObserver === "function" ? new ResizeObserver(es => {
+    for (const e of es) {
+      e.target.style.setProperty("--cw", e.contentRect.width + "px");
+      e.target.style.setProperty("--ch", e.contentRect.height + "px");
+    }
+  }) : null;
+
   function make(t, env) {
     let w;
     if (t.kind === "widget" && W[t.widget]) w = W[t.widget](t, env);
@@ -295,6 +334,7 @@ const DF = (() => {
     }
     Object.assign(w.el.style, {gridColumn: `${t.x + 1} / span ${t.w}`, gridRow: `${t.y + 1} / span ${t.h}`});
     w.el.dataset.id = t.id;
+    if (sizes) sizes.observe(w.el);
     return w;
   }
 
@@ -311,7 +351,7 @@ const DF = (() => {
 
   // a page of tiles into `grid`; returns {update(stats), destroy()}
   function render(grid, profile, page, env) {
-    for (const w of grid._df || []) w.destroy?.();
+    for (const w of grid._df || []) { w.destroy?.(); if (sizes) sizes.unobserve(w.el); }
     grid.style.gridTemplateColumns = `repeat(${profile.cols}, minmax(0, 1fr))`;
     grid.style.gridTemplateRows = `repeat(${profile.rows}, minmax(0, 1fr))`;
     const ws = (profile.pages[page]?.tiles || []).map(t => make(t, env));
@@ -329,7 +369,7 @@ const DF = (() => {
     grid._unit = unit;
     return {
       update: d => { for (const w of ws) try { w.update?.(d); } catch (e) {} },
-      destroy: () => { ws.forEach(w => { w.destroy?.(); movers.delete(w); }); grid._df = []; },
+      destroy: () => { ws.forEach(w => { w.destroy?.(); movers.delete(w); if (sizes) sizes.unobserve(w.el); }); grid._df = []; },
     };
   }
 

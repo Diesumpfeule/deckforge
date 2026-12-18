@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 MODULES = ["paths", "store", "system", "adb", "compositor", "look", "layouts", "prefs", "devices", "net", "setup",
-           "display", "actions", "auth", "stats", "terms", "server", "gui"]
+           "display", "actions", "auth", "stats", "terms", "update", "server", "gui"]
 
 
 def fresh_home() -> Path:

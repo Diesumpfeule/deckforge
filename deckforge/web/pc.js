@@ -269,12 +269,69 @@
       el("p", {className: "sub", textContent: "The ✎ on the device needs a PIN (the first one typed becomes it), because a button can run any command on this PC."}),
       el("button", {className: "danger", textContent: "Forget the PIN", onclick: () => confirm("Forget the PIN? The next one typed on a device becomes the new one.") &&
         api("/api/pin/reset", {}).then(() => toast("PIN forgotten"))}),
+      el("h2", {textContent: "Updates"}), updates(),
       el("h2", {textContent: "About"}), el("div", {className: "kv"},
         el("span", {textContent: "Version"}), el("span", {textContent: st?.version || ""}),
         el("span", {textContent: "Session"}), el("span", {textContent: st?.wm || "not inside Sway/Hyprland – buttons and the second screen need it"}),
         el("span", {textContent: "Ports"}), el("span", {textContent: st ? `${st.ports.deck} (device, over USB) · ${st.ports.pc} (this app, never forwarded)` : ""}),
         el("span", {textContent: "Files"}), el("span", {textContent: "~/.config/deckforge/ (layout.json, look.json, prefs.json, devices/)"})),
       el("p", {className: "sub", style: "margin-top:14px", textContent: "deckforge is a proof of concept, written by Claude (AI). No warranty."}));
+  }
+
+  // ── updates (like swayforge: pull the source copy, run its install.sh, restart) ──
+  let upd = null;
+  function updateBadge() {
+    const b = document.querySelector('#nav button[data-page="settings"]');
+    b.textContent = "⚙ Settings" + (upd?.verdict === "update" ? "  ⬆" : "");
+  }
+  async function checkUpdate(force) {
+    try { upd = await api("/api/update" + (force ? "?check=1" : "")); } catch (e) { return; }
+    updateBadge();
+    if (page === "settings" && $("upd")) $("upd").replaceWith(updates());
+  }
+  function updates() {
+    const box = el("div", {id: "upd", className: "kv"});
+    if (!upd) { box.append(el("span", {textContent: "Checking …"})); return box; }
+    const i = upd.installed, have = i.commit ? `“${i.name}” · ${i.commit.slice(0, 7)}` + (i.date ? ` (${i.date})` : "") : i.version;
+    const verdict = {current: ["ok", "✓ up to date"], update: ["warn", `⬆ new version: “${upd.remote_name}”`],
+                     unknown: ["", "can't check (offline, git missing or not installed with install.sh)"],
+                     unchecked: ["", "not checked yet"]}[upd.verdict] || ["", upd.verdict];
+    box.append(el("span", {textContent: "Installed"}), el("span", {textContent: `deckforge ${i.version} ${have}`}),
+      el("span", {textContent: "GitHub"}), el("span", {}, el("span", {className: "chip " + verdict[0], textContent: verdict[1]})),
+      el("span"), el("div", {className: "row"},
+        el("button", {className: upd.verdict === "update" ? "primary" : "", textContent: "Update now", onclick: runUpdate}),
+        el("button", {textContent: "Check again", onclick: e => { e.target.disabled = true; checkUpdate(true); }}),
+        upd.log ? el("button", {textContent: "Last update log", onclick: () => modal(el("h2", {textContent: "Last update", style: "margin:0"}),
+          el("div", {className: "log", textContent: upd.log}), el("div", {className: "row"}, el("button", {textContent: "Close", onclick: closeModal})))}) : null),
+      el("span"), el("p", {className: "sub", style: "margin:0",
+        textContent: "Pulls the newest version into the folder you installed from (your own changes there go into git stash), " +
+                     "installs it and restarts deckforge. Devices reload by themselves and get a newer app over USB."}));
+    return box;
+  }
+  async function runUpdate() {
+    if (editor?.isDirty() && !confirm("The layout has unsaved changes. Update anyway?")) return;
+    const r = await api("/api/update", {});
+    if (r.error) return toast(r.error, true);
+    const log = el("div", {className: "log"}), close = el("button", {textContent: "Close", disabled: true, onclick: closeModal});
+    const head = el("h2", {textContent: "Updating deckforge …", style: "margin:0"});
+    modal(head, log, el("div", {className: "row"}, close));
+    const before = st?.build;
+    for (let i = 0; i < 600; i++) {                     // up to 10 minutes
+      await new Promise(res => setTimeout(res, 1000));
+      let u;
+      try { u = await api("/api/update"); } catch (e) { continue; }   // the server restarts in between
+      if (!u.log && !u.running && u.result == null) continue;
+      log.textContent = u.log; log.scrollTop = 1e9;
+      if (u.running || u.result == null) continue;
+      if (u.result !== 0) { head.textContent = "The update didn't finish – the log says why"; close.disabled = false; return; }
+      head.textContent = "Updated – reloading …";
+      for (let k = 0; k < 30; k++) {                    // wait for the new server, then load its page
+        await new Promise(res => setTimeout(res, 1000));
+        try { const s = await api("/api/state"); if (s.build !== before) break; } catch (e) {}
+      }
+      return location.reload();
+    }
+    close.disabled = false;
   }
 
   // ── polling ──
@@ -284,6 +341,8 @@
       if (e.message === "token") $("main").replaceChildren(el("div", {className: "note warn", textContent: "This window belongs to an older deckforge run – close it and open deckforge again."}));
       return;
     }
+    if (refresh.build && st.build !== refresh.build && !editor?.isDirty() && $("modal").hidden) return location.reload();
+    refresh.build = st.build;
     $("foot").textContent = `deckforge ${st.version}` + (st.wm ? ` · ${st.wm}` : "");
     if (page === "devices") devices();
     for (const d of st.devices)                         // a new device: offer the setup once
@@ -299,6 +358,8 @@
     try { look = await api("/api/look"); wear(look.current); } catch (e) {}
     await refresh(); pollStats();
     show("devices");
+    checkUpdate(true);
+    setInterval(() => checkUpdate(true), 6 * 3600 * 1000);
     setInterval(refresh, 3000);
     setInterval(() => !document.hidden && pollStats(), 2000);
   })();
