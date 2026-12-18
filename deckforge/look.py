@@ -2,7 +2,10 @@
 bar layout) or a theme and colours you pick yourself."""
 from __future__ import annotations
 
+import os
 import re
+import zlib
+from pathlib import Path
 
 from . import paths
 from .store import read_json, write_json
@@ -21,8 +24,20 @@ STYLE_OF_LAYOUT = {
     "winxp": "luna", "dread": "horror", "win11": "islands", "touch": "islands", "wired": "terminal",
     "cathedral": "gothic", "metalheart": "chrome", "minimal": "flat", "sidebar": "flat",
 }
+LABELS = {"below": "Below the icon", "above": "Above the icon", "right": "Beside the icon", "hidden": "No text"}
+ICON_STYLES = {"line": "Line icons in the theme's colours", "emoji": "Emoji"}
+WALL_SOURCES = {"none": "None", "desktop": "Like my desktop", "file": "A picture I pick"}
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif", ".bmp")
+TILES = {"alpha": 1.0, "border": None, "shadow": False, "gloss": False, "label": "below", "icon_scale": 1.0, "stroke": 2.0}
+WALLPAPER = {"source": "none", "file": "", "dim": 35, "blur": 0}
 DEFAULTS = {"source": "desktop", "theme": "catppuccin-mocha", "style": "auto", "colors": {}, "font": "",
-            "radius": None, "gap": 6, "text_scale": 1.0}
+            "radius": None, "gap": 6, "text_scale": 1.0, "icons": "line", "tiles": TILES, "wallpaper": WALLPAPER}
+
+
+def _num(v, lo, hi, default, digits=2):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return round(min(max(float(v), lo), hi), digits)
+    return default
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -60,6 +75,21 @@ def clean(raw: dict) -> dict:
     ts = raw.get("text_scale")
     if isinstance(ts, (int, float)) and not isinstance(ts, bool):
         s["text_scale"] = round(min(max(float(ts), 0.6), 2.0), 2)
+    if raw.get("icons") in ICON_STYLES:
+        s["icons"] = raw["icons"]
+    rt = raw.get("tiles") if isinstance(raw.get("tiles"), dict) else {}
+    s["tiles"] = {"alpha": _num(rt.get("alpha"), 0.15, 1.0, TILES["alpha"]),
+                  "border": None if rt.get("border") is None else int(_num(rt.get("border"), 0, 6, 2, 0)),  # None: the style's
+                  "shadow": bool(rt.get("shadow", TILES["shadow"])), "gloss": bool(rt.get("gloss", TILES["gloss"])),
+                  "label": rt.get("label") if rt.get("label") in LABELS else TILES["label"],
+                  "icon_scale": _num(rt.get("icon_scale"), 0.5, 1.8, TILES["icon_scale"]),
+                  "stroke": _num(rt.get("stroke"), 1.0, 3.0, TILES["stroke"])}
+    rw = raw.get("wallpaper") if isinstance(raw.get("wallpaper"), dict) else {}
+    f = rw.get("file") if isinstance(rw.get("file"), str) else ""
+    s["wallpaper"] = {"source": rw.get("source") if rw.get("source") in WALL_SOURCES else WALLPAPER["source"],
+                      "file": f if f.lower().endswith(IMAGE_EXT) and os.path.isabs(f) and len(f) < 1000 else "",
+                      "dim": int(_num(rw.get("dim"), 0, 90, WALLPAPER["dim"], 0)),
+                      "blur": int(_num(rw.get("blur"), 0, 30, WALLPAPER["blur"], 0))}
     return s
 
 
@@ -124,8 +154,82 @@ def current() -> dict:
         "source": src, "label": label, "dark": pal["dark"], "colors": colors, "ansi": pal["ansi"],
         "bevel": bevel(colors), "font": s["font"] or pal["font"] or "monospace", "radius": int(radius),
         "style": style, "layout": pal["layout"], "gap": s["gap"], "text_scale": s["text_scale"],
-        "custom_colors": sorted(s["colors"]),
+        "custom_colors": sorted(s["colors"]), "icons": s["icons"], "tiles": s["tiles"],
+        "wallpaper": {**{k: s["wallpaper"][k] for k in ("source", "dim", "blur")}, "key": wallpaper_key()},
     }
+
+
+# ── wallpaper ───────────────────────────────────────────────────────────
+def pictures_dir() -> Path:
+    """XDG pictures folder (~/Pictures, or what user-dirs.dirs says) – like swayforge."""
+    try:
+        for line in (paths.XDG_CONFIG / "user-dirs.dirs").read_text().splitlines():
+            if line.startswith("XDG_PICTURES_DIR="):
+                return Path(os.path.expandvars(line.split("=", 1)[1].strip().strip('"')))
+    except OSError:
+        pass
+    return paths.HOME / "Pictures"
+
+
+def _toml_wallpaper(tool: str) -> str:
+    """theme.wallpaper from swayforge's/hyprforge's settings.toml ('theme', 'solid' or a path)."""
+    try:
+        import tomllib
+        with open(paths.XDG_CONFIG / tool / "settings.toml", "rb") as f:
+            return str(tomllib.load(f).get("theme", {}).get("wallpaper", "theme"))
+    except (OSError, ValueError, ImportError):
+        return "theme"
+
+
+def desktop_wallpaper() -> str:
+    """The picture on your desktop as swayforge/hyprforge set it ('' when none or an animated one)."""
+    desk = desktop()
+    if not desk:
+        return ""
+    tool, pal = desk
+    wp = _toml_wallpaper(tool)
+    if wp == "solid":
+        return ""
+    if wp not in ("", "theme"):
+        p = Path(os.path.expanduser(wp))
+        if p.is_file() and p.suffix.lower() in IMAGE_EXT:
+            return str(p)
+    theme = str(pal.get("theme", ""))
+    for f in (pictures_dir() / "Wallpapers" / f"{tool}-{theme}.png", paths.XDG_DATA / tool / "generated/wallpaper.svg"):
+        if theme and f.is_file():
+            return str(f)
+    return ""
+
+
+def wallpaper_file() -> str:
+    w = settings()["wallpaper"]
+    if w["source"] == "desktop":
+        return desktop_wallpaper()
+    if w["source"] == "file" and os.path.isfile(w["file"]):
+        return w["file"]
+    return ""
+
+
+def wallpaper_key() -> str:
+    """'' when there is no wallpaper, else something that changes with the picture (cache buster)."""
+    f = wallpaper_file()
+    try:
+        st = os.stat(f) if f else None
+    except OSError:
+        st = None
+    return f"{int(st.st_mtime)}-{st.st_size}-{zlib.crc32(f.encode()):x}" if st else ""
+
+
+def wallpapers() -> list[str]:
+    """Pictures to pick from: your Wallpapers folder (swayforge's too) and the ones uploaded here."""
+    out = []
+    for d in (pictures_dir() / "Wallpapers", paths.CONF / "wallpapers"):
+        try:
+            files = sorted(d.rglob("*"), key=lambda p: p.name.lower())
+        except OSError:
+            continue
+        out += [str(p) for p in files if p.suffix.lower() in IMAGE_EXT and p.is_file()]
+    return out[:200]
 
 
 def stamp() -> float:

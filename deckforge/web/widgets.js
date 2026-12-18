@@ -38,14 +38,59 @@ const DF = (() => {
     }
   }
 
+  // tile backgrounds as var(--t-<colour>): the colour with the tiles' transparency (over the wallpaper)
+  function setTileColours(s, alpha) {
+    const names = new Set();
+    for (const sheet of document.styleSheets) {
+      let rules = [];
+      try { rules = sheet.cssRules; } catch (e) {}
+      for (const r of rules) for (const m of r.cssText.matchAll(/--t-([a-z0-9-]+)/g)) names.add(m[1]);
+    }
+    for (const n of names) {
+      const c = rgba(css(n));
+      s.setProperty("--t-" + n, `rgba(${c.slice(0, 3).join(",")},${+(c[3] * alpha).toFixed(3)})`);
+    }
+  }
+
+  // ── icons: Lucide line icons in the tile's colour, or the text/emoji itself ──
+  const ICONS = {}, EMOJI = {};
+  let iconStyle = "line";
+  function addIcons(drawings, emoji) {
+    for (const [k, v] of Object.entries(drawings || {})) ICONS[k] = Array.isArray(v) ? v[0] : v;
+    Object.assign(EMOJI, emoji || {});
+  }
+  const iconName = icon => !icon ? "" : icon.startsWith("lucide:") ? icon.slice(7)
+    : iconStyle === "line" ? EMOJI[icon.replace(/\ufe0f/g, "").trim()] || "" : "";
+  const svg = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
+  // fills an <i>: the line icon if there is one, else the text (a Lucide name without drawing: nothing)
+  function setIcon(i, icon, text) {
+    const n = iconName(icon);
+    if (n && ICONS[n]) { i.innerHTML = svg(n); i.classList.add("svg"); }
+    else { i.textContent = icon && !icon.startsWith("lucide:") ? icon : text || ""; i.classList.remove("svg"); }
+    return i;
+  }
+  // a page's own icon (media buttons, volume …): line icon, or the emoji when emoji style is picked
+  const ui = (name, emoji) => setIcon(el("i", {className: "ic"}), iconStyle === "line" && ICONS[name] ? "lucide:" + name : emoji);
+
   function applyLook(look, container, fontUrl) {
     const s = document.documentElement.style;
     for (const [k, v] of Object.entries(look.colors || {})) s.setProperty("--" + k, v);
     setMixes(s);
+    const tl = look.tiles || {};
+    iconStyle = look.icons || "line";
+    s.setProperty("--is", tl.icon_scale || 1);
+    s.setProperty("--stroke", tl.stroke || 2);
+    s.setProperty("--bw", (tl.border ?? 2) + "px");
+    for (const c of [...container.classList]) if (/^(lb-|tile-|bw-set)/.test(c)) container.classList.remove(c);
+    container.classList.add("lb-" + (tl.label || "below"));
+    if (tl.shadow) container.classList.add("tile-shadow");
+    if (tl.gloss) container.classList.add("tile-gloss");
+    if (tl.border != null) container.classList.add("bw-set");
     // form controls and scrollbars dark or light like the theme
     const bg = rgba(css("base"));
     s.setProperty("color-scheme", bg[0] * .299 + bg[1] * .587 + bg[2] * .114 < 128 ? "dark" : "light");
     for (const [k, v] of Object.entries(look.bevel || {})) s.setProperty("--bv-" + k, v);
+    setTileColours(s, tl.alpha ?? 1);
     s.setProperty("--radius", (look.radius ?? 6) + "px");
     s.setProperty("--gap", (look.gap ?? 6) + "px");
     s.setProperty("--fs", look.text_scale || 1);
@@ -188,32 +233,126 @@ const DF = (() => {
 
   W.media = (t, env) => {
     const title = el("div", {className: "title"});
-    const play = el("button", {textContent: "⏯"});
+    const play = el("button", {}, ui("play", "▶"));
     const kids = [head(t, "Now playing"), title];
     if (t.opts.controls) {
-      const b = (txt, a) => el("button", {textContent: txt, onclick: ev => { ev.stopPropagation(); env.media(a); }});
-      kids.push(el("div", {className: "ctl"}, b("⏮", "prev"), Object.assign(play, {onclick: ev => { ev.stopPropagation(); env.media("play"); }}), b("⏭", "next")));
+      const b = (name, emoji, a) => el("button", {onclick: ev => { ev.stopPropagation(); env.media(a); }}, ui(name, emoji));
+      kids.push(el("div", {className: "ctl"}, b("skip-back", "⏮", "prev"),
+        Object.assign(play, {onclick: ev => { ev.stopPropagation(); env.media("play"); }}), b("skip-forward", "⏭", "next")));
     }
+    let was = null;
     return {el: box(t, "media", ...kids), update: d => {
       title.textContent = d.media ? "♫ " + d.media : "nothing playing";
-      play.textContent = d.playing ? "⏸" : "▶";
+      if (was !== !!d.playing) { was = !!d.playing; play.replaceChildren(d.playing ? ui("pause", "⏸") : ui("play", "▶")); }
     }};
   };
 
-  const sound = (t, env, key, icon, mutedIcon, action) => {
-    const ic = el("i", {className: "ic", textContent: icon}), lv = el("div", {className: "lb"});
-    const e = box(t, "sound btn", ic, lv);
-    e.onclick = () => env.media(action);
+  // drag on a tile to set a level 0–100 (along its longer side); a tap without dragging is `tap`
+  function dragLevel(e, get, set, tap) {
+    let start = null;
+    const at = ev => {
+      const r = e.getBoundingClientRect(), wide = r.width > r.height * 1.2;
+      const f = wide ? (ev.clientX - r.left) / r.width : 1 - (ev.clientY - r.top) / r.height;
+      return Math.round(Math.min(1, Math.max(0, f)) * 100);
+    };
+    let last = 0, pending = null;
+    const send = (v, now) => {
+      pending = v;
+      if (now || Date.now() - last > 90) { last = Date.now(); set(pending, true); pending = null; }
+    };
+    e.addEventListener("pointerdown", ev => {              // not a page swipe
+      ev.stopPropagation(); start = {x: ev.clientX, y: ev.clientY, moved: false}; e.setPointerCapture(ev.pointerId);
+    });
+    e.addEventListener("pointermove", ev => {
+      if (!start) return;
+      if (!start.moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 10) return;
+      start.moved = true; e.classList.add("dragging");
+      const v = at(ev); set(v, false); send(v);
+    });
+    const end = ev => {
+      if (!start) return;
+      const s = start; start = null; e.classList.remove("dragging");
+      if (s.moved) send(at(ev), true); else if (ev.type === "pointerup" && tap) tap();
+    };
+    e.addEventListener("pointerup", end);
+    e.addEventListener("pointercancel", end);
+    return () => !!start?.moved;
+  }
+
+  const sound = (t, env, key, icon, mutedIcon, action, target) => {
+    const ic = el("span", {className: "icw"}), lv = el("div", {className: "lb"}), fill = el("b", {className: "lvl"});
+    const e = box(t, "sound btn", fill, ic, lv);
+    let cur = 0, shown = "";
+    const show = (l, muted) => {
+      fill.style.height = (l || 0) + "%";
+      lv.textContent = t.label || (l == null ? "–" : l + " %");
+      const want = muted ? mutedIcon : icon;
+      if (shown !== want) { shown = want; ic.replaceChildren(ui(...want)); }
+    };
+    const dragging = env.preview ? () => false
+      : dragLevel(e, () => cur, (v, send) => { cur = v; show(v, false); if (send) env.volume?.(target, v); }, () => env.media(action));
+    show(null, false);
     return {el: e, update: d => {
+      if (dragging()) return;
       const s = d[key] || "", muted = s.includes("MUTED");
       e.classList.toggle("muted", muted);
-      ic.textContent = muted ? mutedIcon : icon;
-      const l = level(s);
-      lv.textContent = t.label || (l == null ? "–" : l + " %");
+      cur = level(s) ?? cur;
+      show(level(s), muted);
     }};
   };
-  W.volume = (t, env) => sound(t, env, "volume", "🔊", "🔇", "mute");
-  W.mic = (t, env) => sound(t, env, "mic", "🎙", "🚫", "mic");
+  W.volume = (t, env) => sound(t, env, "volume", ["volume-2", "🔊"], ["volume-x", "🔇"], "mute", "output");
+  W.mic = (t, env) => sound(t, env, "mic", ["mic", "🎙"], ["mic-off", "🚫"], "mic", "mic");
+
+  // a big volume slider: output, microphone or the soundboard
+  W.slider = (t, env) => {
+    const target = t.opts.target || "output";
+    const names = {output: ["Volume", "volume-2", "🔊"], mic: ["Microphone", "mic", "🎙"], soundboard: ["Soundboard", "audio-lines", "🎵"]};
+    const [name, iname, emoji] = names[target] || names.output;
+    const fill = el("b"), val = el("span", {className: "v"});
+    const e = box(t, "slider btn", el("div", {className: "track"}, fill), el("div", {className: "lbl"}, ui(iname, emoji),
+      el("span", {textContent: t.label || name}), val));
+    let cur = 0;
+    const show = v => { fill.style.setProperty("--f", (v || 0) + "%"); val.textContent = v == null ? "–" : v + " %"; };
+    const dragging = env.preview ? () => false
+      : dragLevel(e, () => cur, (v, send) => { cur = v; show(v); if (send) env.volume?.(target, v); });
+    show(null);
+    const size = () => e.classList.toggle("vert", e.clientHeight > e.clientWidth * 1.2);
+    return {el: e, size, update: d => {
+      size();
+      if (dragging()) return;
+      const v = target === "soundboard" ? d.soundboard : level(d[target === "mic" ? "mic" : "volume"]);
+      if (v != null) { cur = v; show(Math.min(100, v)); }
+    }};
+  };
+
+  // the soundboard: every sound of the sounds folder as a button
+  W.sounds = (t, env) => {
+    const list = el("div", {className: "pads"}), e = box(t, "sounds", list);
+    e.style.setProperty("--ps", t.opts.size || 1);
+    let names = "";
+    const fill = items => {
+      const key = items.map(s => s.name).join("/");
+      if (key === names) return;
+      names = key;
+      if (!items.length) {
+        list.replaceChildren(el("div", {className: "empty", textContent: "No sounds yet – add some in the deckforge app (Sounds)"}));
+        return;
+      }
+      list.replaceChildren(...items.map(s => el("button", {className: "pad", title: s.label, onclick: ev => {
+        ev.stopPropagation();
+        const b = ev.currentTarget; b.classList.add("down"); setTimeout(() => b.classList.remove("down"), 200);
+        env.sound?.(s.name);
+      }}, ui("audio-lines", "🎵"), el("span", {textContent: s.label}))));
+      layout();
+    };
+    const layout = () => {                                    // columns so that the pads are about square
+      const n = list.children.length || 1, w = e.clientWidth || 300, h = e.clientHeight || 200;
+      list.style.setProperty("--cols", Math.max(1, Math.min(n, Math.round(Math.sqrt(n * w / h)))));
+    };
+    const load = () => env.api("/api/sounds").then(r => fill(r.sounds || [])).catch(() => {});
+    load(); const iv = setInterval(() => !document.hidden && load(), 8000);
+    return {el: e, size: layout, destroy: () => clearInterval(iv)};
+  };
 
   W.cpu = t => {
     const big = el("div", {className: "big"}), r1 = el("div", {className: "row"}), cores = el("div", {className: "cores"});
@@ -326,7 +465,7 @@ const DF = (() => {
     else if (t.kind === "widget") w = {el: box(t, "text", el("div", {textContent: t.widget}))};
     else {
       const e = el("div", {className: "tile btn" + (t.w > 1 || t.h > 1 ? " wide" : "")},
-        t.icon ? el("i", {className: "ic", textContent: t.icon}) : null,
+        t.icon ? setIcon(el("i", {className: "ic"}), t.icon) : null,
         t.label ? el("div", {className: "lb", textContent: t.label}) : null);
       tileColor(t, e);
       e.onclick = () => env.press(t, e);
@@ -373,5 +512,6 @@ const DF = (() => {
     };
   }
 
-  return {el, applyLook, render, remember, Rain, cava, cavaSub, drawBars, hist, fit, css};
+  return {el, applyLook, render, remember, Rain, cava, cavaSub, drawBars, hist, fit, css,
+          ICONS, EMOJI, addIcons, setIcon, iconName, ui, svg};
 })();

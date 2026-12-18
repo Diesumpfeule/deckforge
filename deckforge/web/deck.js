@@ -25,6 +25,8 @@
     prefs: () => cfg?.prefs || {},
     api: getJSON,
     media: a => post("/api/media/" + a).then(poll),
+    volume: (target, value) => post("/api/volume", {target, value}),
+    sound: name => post("/api/sound", {name}),
     press: async (t, e) => {
       const a = t.action;
       if (a.type === "page") return showPage(parseInt(a.value));
@@ -41,6 +43,7 @@
   // ── layout ──
   async function load() {
     cfg = await getJSON(`/api/deck?device=${encodeURIComponent(device)}&o=${orient()}`);
+    DF.addIcons(cfg.icons, cfg.emoji);
     DF.applyLook(cfg.look, document.body, "/font");
     lookKey = JSON.stringify(cfg.look);
     const p = cfg.profile;
@@ -53,11 +56,11 @@
     const p = cfg.profile;
     const kids = p.pages.map((pg, i) => el("button", {textContent: pg.name, className: i === page ? "on" : "", onclick: () => showPage(i)}));
     if (p.clock) kids.push(el("span", {className: "clock", id: "navClock"}));
-    kids.push(el("button", {className: "tool", textContent: "✎", title: "Edit", onclick: openLock}));
-    if (!bridge) kids.push(el("button", {className: "tool", textContent: "⛶", title: "Fullscreen", onclick: () => {
+    kids.push(el("button", {className: "tool", title: "Edit", onclick: openLock}, DF.ui("pencil", "✎")));
+    if (!bridge) kids.push(el("button", {className: "tool", title: "Fullscreen", onclick: () => {
       document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
       keepAwake();
-    }}));
+    }}, DF.ui("maximize", "⛶")));
     $("nav").replaceChildren(...kids);
     tick();
   }
@@ -69,6 +72,18 @@
     view?.destroy();
     view = DF.render($("grid"), cfg.profile, i, env);
     if (last) view.update(last);
+    wallpaper();
+  }
+
+  // the wallpaper (Look → Wallpaper), on every page that wants it – not behind Matrix
+  function wallpaper() {
+    const w = cfg?.look.wallpaper || {}, on = !!w.key && cfg.profile.pages[page]?.wallpaper !== false;
+    $("wall").hidden = !on;
+    if (!on) return;
+    const img = $("wall").firstElementChild, url = "/wallpaper?k=" + encodeURIComponent(w.key);
+    if (img.dataset.url !== url) { img.dataset.url = url; img.style.backgroundImage = `url("${url}")`; }
+    $("wall").style.setProperty("--wb", (w.blur || 0) + "px");
+    $("wall").style.setProperty("--wd", (w.dim ?? 35) / 100);
   }
 
   // swipe left/right between pages (also with the bar hidden)
@@ -92,7 +107,7 @@
       if (rev !== null && d.rev !== rev && $("editor").hidden) await load();
       rev = d.rev;
       const lk = JSON.stringify(d.look);
-      if (lk !== lookKey) { lookKey = lk; DF.applyLook(d.look, document.body, "/font"); view?.destroy(); showPage(page); }
+      if (lk !== lookKey) { lookKey = lk; cfg.look = d.look; DF.applyLook(d.look, document.body, "/font"); view?.destroy(); showPage(page); }
       $("banner").hidden = !d.display;
       view?.update(d);
       keepAwake();

@@ -2,7 +2,7 @@
 layout saved here."""
 from __future__ import annotations
 
-from . import compositor, display
+from . import audio, compositor, display
 from .system import Out, have, run
 
 MEDIA = {
@@ -48,7 +48,9 @@ def press(tile: dict, serial: str, port: int) -> Out:
             return Out(1, "", "wtype is not installed (sudo dnf install wtype)")
         return run(wtype_args(value))
     if typ == "media":
-        return run(MEDIA[value])
+        return audio.toggle_mic() if value == "mic" else run(MEDIA[value])
+    if typ == "sound":
+        return audio.stop() if value == "stop" else audio.play(value)
     if typ == "display":
         if not serial:
             return Out(1, "", "open the deck from the deckforge app for this")

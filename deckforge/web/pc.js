@@ -16,6 +16,11 @@
     return j;
   }
   DF.cava.base = ""; DF.cava.headers = {"X-Deckforge-Token": token};
+  async function upload(path, file) {                    // a sound or a picture, as it is
+    const r = await fetch(path, {method: "POST", body: file,
+      headers: {"X-Deckforge-Token": token, "X-Filename": encodeURIComponent(file.name)}});
+    return r.json().catch(() => ({error: `HTTP ${r.status}`}));
+  }
 
   let st = null, stats = null, look = null, page = "devices", editor = null;
   const wizardShown = new Set();
@@ -32,7 +37,7 @@
     page = p;
     document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.page === p));
     $("main").className = p === "layout" ? "full" : "";
-    ({devices, layout, look: lookPage, settings})[p]();
+    ({devices, layout, look: lookPage, sounds: soundsPage, settings})[p]();
   }
   document.querySelectorAll("#nav button").forEach(b => b.onclick = () => show(b.dataset.page));
 
@@ -209,7 +214,7 @@
     const auto = cur.layout ? `Auto (from the “${cur.layout}” bar layout: ${look.styles[cur.style]})` : `Auto (${look.styles[cur.style]})`;
     const styles = el("div", {className: "styles"}, ...[["auto", auto], ...Object.entries(look.styles)].map(([id, label]) => {
       const demo = el("div", {className: "demo st-" + (id === "auto" ? cur.style : id)},
-        ...["▶", "★", "⚙"].map(ic => el("div", {className: "tile btn"}, el("i", {className: "ic", textContent: ic}))));
+        ...["play", "star", "settings"].map(n => el("div", {className: "tile btn"}, DF.ui(n, "★"))));
       return el("div", {className: "style" + (s.style === id ? " on" : ""), onclick: () => put({style: id}, true)}, demo, el("span", {textContent: label}));
     }));
     const colors = el("div", {className: "colors"}, ...look.keys.map(k => {
@@ -225,8 +230,51 @@
       return el("div", {className: "row"}, el("input", {type: "range", min, max, step, value, oninput: e => out.textContent = e.target.value + unit,
         onchange: e => put({[k]: parseFloat(e.target.value)})}), out);
     };
+    const range = (min, max, step, value, unit, set, scale = 1) => {
+      const fmt = v => (scale === 1 && step < 1 ? (+v).toFixed(2) : Math.round(v * scale)) + unit;
+      const out = el("span", {textContent: fmt(value)});
+      return el("div", {className: "row"}, el("input", {type: "range", min, max, step, value,
+        oninput: e => out.textContent = fmt(e.target.value), onchange: e => set(parseFloat(e.target.value))}), out);
+    };
+    const tl = s.tiles, putT = ch => put({tiles: {...tl, ...ch}});
+    const check = (label, on, set) => el("label", {className: "row"}, el("input", {type: "checkbox", checked: on, onchange: e => set(e.target.checked)}),
+      el("span", {textContent: label}));
+    const iconStyles = el("div", {className: "row"}, ...Object.entries(look.icon_styles).map(([id, label]) =>
+      el("label", {className: "row"}, el("input", {type: "radio", name: "icons", checked: s.icons === id, onchange: () => put({icons: id}, true)}),
+        el("span", {textContent: label}), el("span", {className: "iconDemo"}, ...(id === "line"
+          ? ["gamepad-2", "globe", "terminal", "eighth-notes"].map(n => DF.setIcon(el("i", {className: "ic"}), "lucide:" + n))
+          : ["🎮", "🌐", "⌨", "🎵"].map(x => el("i", {className: "ic", textContent: x})))))));
+    // wallpaper
+    const w = s.wallpaper, putW = (ch, now) => put({wallpaper: {...w, ...ch}}, now);
+    const walls = el("div", {className: "walls"});
+    const upWall = el("input", {type: "file", accept: "image/*", hidden: true, onchange: async e => {
+      const f = e.target.files[0]; if (!f) return;
+      toast("Uploading …");
+      const r = await upload("/api/wallpaper/upload", f);
+      if (r.error) return toast(r.error, true);
+      look = {...look, ...r}; wear(look.current); lookPage();
+    }});
+    if (w.source !== "none") api("/api/wallpapers").then(r => {
+      const files = w.source === "desktop" ? (r.desktop ? [r.desktop] : []) : r.files;
+      walls.replaceChildren(...[...files.map(f => el("button", {className: "wall" + (w.source === "file" && w.file === f || w.source === "desktop" ? " on" : ""),
+        title: f, style: `background-image:url("/api/image?path=${encodeURIComponent(f)}&t=${encodeURIComponent(token)}")`,
+        onclick: () => w.source === "file" && putW({file: f}, true)})),
+        w.source === "file" ? el("button", {className: "wall add", textContent: "+ Upload a picture", onclick: () => upWall.click()}) : null,
+        !files.length ? el("p", {className: "sub", textContent: w.source === "desktop" ? "No wallpaper found from swayforge/hyprforge (or it is animated or a solid colour)."
+          : `No pictures yet in ${r.folder} – upload one.`}) : null].filter(Boolean));
+    });
+    const wallBox = el("div", {}, el("div", {className: "row"}, ...Object.entries(look.wall_sources).map(([id, label]) =>
+      el("label", {className: "row"}, el("input", {type: "radio", name: "wall", checked: w.source === id, onchange: () => putW({source: id}, true)}),
+        el("span", {textContent: label})))), upWall,
+      w.source !== "none" ? walls : null,
+      w.source !== "none" ? el("div", {className: "kv", style: "margin-top:10px"},
+        el("span", {textContent: "Darker"}), range(0, 90, 5, w.dim, " %", v => putW({dim: v})),
+        el("span", {textContent: "Blur"}), range(0, 30, 1, w.blur, " px", v => putW({blur: v}))) : null,
+      el("p", {className: "sub", style: "margin-top:8px", textContent: "Behind every page but Matrix – switch it per page in Layout (click an empty spot → page settings)."}));
     const prev = el("div", {className: "preview"}), grid = el("div", {className: "grid"});
     prev.append(grid);
+    const ww = cur.wallpaper;
+    if (ww.key) prev.style.background = `linear-gradient(rgba(0,0,0,${ww.dim / 100}),rgba(0,0,0,${ww.dim / 100})),url("/wallpaper?k=${encodeURIComponent(ww.key)}") center/cover`;
     $("main").replaceChildren(el("h1", {textContent: "Look"}),
       el("p", {className: "sub", textContent: "Colours, font and tile style of the deck. With swayforge or hyprforge it follows your desktop – " +
         "theme and bar layout – unless you pick something here."}),
@@ -241,6 +289,21 @@
             el("span", {textContent: "like the theme"})),
           s.radius != null ? slider("radius", 0, 32, 1, s.radius, " px") : null),
         el("span", {textContent: "Gap between tiles"}), slider("gap", 0, 24, 1, s.gap, " px")),
+      el("h2", {textContent: "Icons and labels"}), el("div", {className: "kv"},
+        el("span", {textContent: "Icons"}), iconStyles,
+        el("span", {textContent: "Text"}), el("select", {onchange: e => putT({label: e.target.value})},
+          ...Object.entries(look.labels).map(([k, l]) => el("option", {value: k, textContent: l, selected: tl.label === k}))),
+        el("span", {textContent: "Icon size"}), range(0.5, 1.8, 0.05, tl.icon_scale, " %", v => putT({icon_scale: v}), 100),
+        el("span", {textContent: "Line width"}), range(1, 3, 0.25, tl.stroke, "", v => putT({stroke: v}), 1)),
+      el("p", {className: "sub", style: "margin-top:8px", textContent: "Buttons get line icons by themselves – “✨ Icons” in Layout picks them for all buttons from their commands."}),
+      el("h2", {textContent: "Tiles"}), el("div", {className: "kv"},
+        el("span", {textContent: "See-through"}), range(0.15, 1, 0.05, tl.alpha, " % solid", v => putT({alpha: v}), 100),
+        el("span", {textContent: "Border"}), el("div", {className: "row"},
+          check("like the tile style", tl.border == null, on => putT({border: on ? null : 2})),
+          tl.border != null ? range(0, 6, 1, tl.border, " px", v => putT({border: v})) : null),
+        el("span", {textContent: "Extras"}), el("div", {className: "row"},
+          check("Shadow", tl.shadow, on => putT({shadow: on})), check("Gloss", tl.gloss, on => putT({gloss: on})))),
+      el("h2", {textContent: "Wallpaper"}), wallBox,
       el("h2", {textContent: "Preview"}), prev);
     const r = await api("/api/layout");
     const p = r.doc.profiles["*|landscape"];
@@ -249,6 +312,63 @@
     if (stats) v.update(stats);
   }
   function wear(cur) { DF.applyLook(cur, document.body, "/font"); }
+
+  // ── sounds (the soundboard) ──
+  async function soundsPage() {
+    const r = await api("/api/soundboard"), p = r.prefs;
+    const put = async ch => {
+      toast("Saving …");
+      const x = await api("/api/soundboard", ch);
+      if (x.log?.some(l => l.startsWith("✗"))) toast(x.log.join(" · "), true); else toast("Saved");
+      soundsPage();
+    };
+    const cb = (k, label, hint) => el("label", {className: "row"}, el("input", {type: "checkbox", checked: p[k], onchange: e => put({[k]: e.target.checked})}),
+      el("span", {textContent: label}), hint ? el("span", {className: "hint", textContent: hint}) : null);
+    const vol = el("span", {textContent: p.soundboard_volume + " %"});
+    const mics = el("select", {onchange: e => put({soundboard_source: e.target.value})},
+      el("option", {value: "", textContent: `Automatic${r.real_mic ? ` (${r.real_mic})` : ""}`}),
+      ...r.mics.map(m => el("option", {value: m.name, textContent: m.name, selected: p.soundboard_source === m.name})));
+    const file = el("input", {type: "file", accept: "audio/*,.mp3,.ogg,.opus,.wav,.flac", multiple: true, hidden: true,
+      onchange: e => add([...e.target.files])});
+    async function add(files) {
+      let ok = 0;
+      for (const f of files) {
+        toast(`Adding ${f.name} …`);
+        const x = await upload("/api/sounds/upload", f);
+        if (x.error) toast(`${f.name}: ${x.error}`, true); else ok++;
+      }
+      if (ok) toast(`${ok} sound(s) added`);
+      soundsPage();
+    }
+    const list = el("div", {className: "soundlist"}, ...r.sounds.map(s => el("div", {className: "snd"},
+      el("button", {title: "Play", onclick: () => api("/api/sound", {name: s.name}).then(x => x.ok || toast(x.error, true))}, DF.ui("play", "▶")),
+      el("span", {className: "n", textContent: s.label}), el("span", {className: "sz", textContent: `${(s.size / 1048576).toFixed(1)} MB`}),
+      el("button", {title: "Delete", className: "danger", onclick: () => confirm(`Delete “${s.label}”?`) &&
+        api("/api/sounds/delete", {name: s.name}).then(soundsPage)}, DF.ui("trash", "🗑")))));
+    const drop = el("div", {className: "drop", textContent: "Drop .mp3 / .ogg / .wav / .flac files here – or ", onclick: () => file.click()},
+      el("button", {textContent: "pick files"}));
+    drop.ondragover = e => { e.preventDefault(); drop.classList.add("on"); };
+    drop.ondragleave = () => drop.classList.remove("on");
+    drop.ondrop = e => { e.preventDefault(); drop.classList.remove("on"); add([...e.dataTransfer.files]); };
+    $("main").replaceChildren(el("h1", {textContent: "Sounds"}),
+      el("p", {className: "sub", textContent: "The Soundboard page on your devices plays these. With “Into my microphone” Discord, games and calls " +
+        "hear them too: deckforge makes a microphone of its own – deckforge-Mic, your microphone plus the sounds."}),
+      r.missing.length ? el("div", {className: "note warn", textContent: `Missing: ${r.missing.join(", ")} – sudo dnf install pulseaudio-utils pipewire-utils`}) : el("span"),
+      el("div", {className: "note", style: "margin-bottom:6px"}, r.active
+        ? `✓ deckforge-Mic is on${r.real_mic ? ` – with your microphone ${r.real_mic}` : ""}.`
+        : p.soundboard_mic ? "deckforge-Mic isn't running (see above)." : "deckforge-Mic is off – the sounds only play on this PC."),
+      el("h2", {textContent: "Where the sounds go"}), el("div", {className: "kv"},
+        el("span", {textContent: "Microphone"}), cb("soundboard_mic", "Into my microphone (deckforge-Mic)"),
+        el("span"), cb("soundboard_default", "Make it the default microphone", "apps on “Default” take it; off gives your old one back"),
+        el("span", {textContent: "Me"}), cb("soundboard_hear", "I hear them too (headphones recommended)"),
+        el("span", {textContent: "Volume"}), el("div", {className: "row"}, el("input", {type: "range", min: 0, max: 150, step: 5, value: p.soundboard_volume,
+          oninput: e => vol.textContent = e.target.value + " %", onchange: e => put({soundboard_volume: parseInt(e.target.value)})}), vol),
+        el("span", {textContent: "My microphone"}), mics),
+      el("p", {className: "sub", style: "margin-top:10px", textContent: "Discord: Settings → Voice & Video → Input device “Default” (or “deckforge-Mic”). " +
+        "Turn noise suppression (Krisp) off, or it filters the sounds out."}),
+      el("h2", {textContent: `Your sounds (${r.sounds.length})`}), drop, file, list,
+      el("p", {className: "sub", style: "margin-top:8px", textContent: `Folder: ${r.folder} – files you put there show up too.`}));
+  }
 
   // ── settings ──
   async function settings() {
@@ -356,6 +476,10 @@
 
   (async () => {
     try { look = await api("/api/look"); wear(look.current); } catch (e) {}
+    try {                                                 // line icons for the previews (the editor's picker too)
+      const [ic, lay] = await Promise.all([api("/api/icons"), api("/api/layout")]);
+      DF.addIcons(ic, lay.catalog?.emoji);
+    } catch (e) {}
     await refresh(); pollStats();
     show("devices");
     checkUpdate(true);

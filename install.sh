@@ -27,8 +27,9 @@ command -v python3 >/dev/null || fail "python3 is needed."
 
 if [ "$DEPS" -eq 1 ]; then
   # adb · btop+tmux (btop page) · cava (visualizer) · playerctl/wpctl (media) · wayvnc (second screen)
-  # wtype (key buttons) · GTK/WebKit (the window)
-  PKGS=(android-tools tmux btop cava playerctl wireplumber wayvnc wtype fontconfig python3-gobject webkitgtk6.0)
+  # wtype (key buttons) · GTK/WebKit (the window) · pw-play/pactl (soundboard, its microphone)
+  PKGS=(android-tools tmux btop cava playerctl wireplumber wayvnc wtype fontconfig python3-gobject webkitgtk6.0
+        pipewire-utils pulseaudio-utils)
   if command -v dnf >/dev/null; then
     MISSING=()
     for p in "${PKGS[@]}"; do rpm -q "$p" >/dev/null 2>&1 || MISSING+=("$p"); done

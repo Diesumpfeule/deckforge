@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import audio, prefs
 from .system import run
 
 
@@ -111,6 +112,7 @@ def stats() -> dict:
         "media": run(["playerctl", "metadata", "--format", "{{artist}} – {{title}}"], timeout=3).out.strip(" –"),
         "playing": run(["playerctl", "status"], timeout=3).out == "Playing",
         "volume": run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=3).out,
-        "mic": run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@"], timeout=3).out,
+        "mic": audio.mic_text(),
+        "soundboard": prefs.load()["soundboard_volume"],
         "time": time.time(),
     }

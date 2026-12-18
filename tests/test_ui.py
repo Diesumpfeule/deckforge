@@ -55,7 +55,11 @@ class Pages(unittest.TestCase):
         self.home = fresh_home()
         from deckforge import actions, layouts, paths, server
         self.layouts, self.paths = layouts, paths
-        Fake([(r"fc-match", ""), (r"fc-list", "DejaVu Sans Mono\nNoto Sans")]).install()
+        self.fake = Fake([(r"fc-match", ""), (r"fc-list", "DejaVu Sans Mono\nNoto Sans")]).install()
+        from deckforge import audio
+        self.played = []
+        mock.patch.object(audio, "have", lambda x: x in ("pw-play", "wpctl")).start()
+        mock.patch.object(audio, "POPEN", side_effect=lambda argv, **kw: self.played.append(argv) or mock.Mock(poll=lambda: 0)).start()
         self.started = []
         mock.patch.object(actions.compositor, "exec_cmd", side_effect=lambda c: self.started.append(c) or True).start()
         self.addCleanup(mock.patch.stopall)
@@ -87,7 +91,8 @@ class Pages(unittest.TestCase):
                                    document.querySelector('#grid .tile').style.getPropertyValue('--cw')]""")
         self.assertRegex(css[0], r"^rgba\(\d+,\d+,\d+,0\.12\)$")
         self.assertRegex(css[1], r"^\d+(\.\d+)?px$")
-        self.assertEqual(p.locator("#nav button:not(.tool)").count(), 5)
+        self.assertEqual(p.locator("#nav button:not(.tool)").count(), 6)
+        self.assertGreater(p.locator("#grid .tile.btn .ic svg").count(), 5)     # line icons, not emoji
         p.locator("#grid .tile.btn").first.click()
         p.wait_for_timeout(300)
         self.assertEqual(self.started, ["librewolf"])
@@ -99,13 +104,44 @@ class Pages(unittest.TestCase):
         p.wait_for_timeout(800)
         self.assertEqual(p.locator("#grid").evaluate("g => getComputedStyle(g).gridTemplateColumns.split(' ').length"), 4)
         # editing on the device: PIN, editor, save
-        p.locator("#nav .tool", has_text="✎").click()
+        p.locator("#nav .tool[title=Edit]").click()
         for k in "4711":
             p.locator(".ed-pad button", has_text=k).click()
         p.locator(".ed-pad button", has_text="OK").click()
         p.wait_for_selector(".ed-grid .tile")
         p.locator(".ed-primary", has_text="Save").click()
         p.wait_for_selector("#editor", state="hidden")
+        self.assertEqual(self.errors, [])
+
+    def test_soundboard_slider_and_wallpaper(self):
+        from deckforge import look
+        pic = self.home / "Pictures/Wallpapers/sky.svg"
+        pic.parent.mkdir(parents=True)
+        pic.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="#357"/></svg>')
+        look.save({"wallpaper": {"source": "file", "file": str(pic), "dim": 20}})
+        p = self.page(1280, 600)
+        p.goto(f"http://localhost:{self.port}/?device=*")
+        p.wait_for_selector("#grid .tile.btn")
+        self.assertFalse(p.locator("#wall").is_hidden())                       # Deck: with wallpaper
+        p.locator("#nav button", has_text="Matrix").click()
+        p.wait_for_timeout(200)
+        self.assertTrue(p.locator("#wall").is_hidden())                        # Matrix: without
+        p.locator("#nav button", has_text="Soundboard").click()
+        p.wait_for_selector(".w.sounds .pad")
+        self.assertEqual(p.locator(".w.sounds .pad").count(), 4)              # the example sounds
+        p.locator(".w.sounds .pad", has_text="Tada").click()
+        p.wait_for_timeout(400)
+        self.assertEqual(len(self.played), 1)
+        self.assertTrue(self.played[0][0] == "pw-play" and self.played[0][-1].endswith("Tada.wav"), self.played)
+        box = p.locator(".w.slider").bounding_box()                             # drag the soundboard volume to ~25 %
+        p.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] / 2)
+        p.mouse.down()
+        p.mouse.move(box["x"] + box["width"] * 0.25, box["y"] + box["height"] / 2, steps=5)
+        p.mouse.up()
+        p.wait_for_timeout(400)
+        from deckforge import prefs
+        self.assertAlmostEqual(prefs.load()["soundboard_volume"], 25, delta=4)
+        self.assertEqual(p.locator("#nav button.on").inner_text(), "Soundboard")   # no page swipe
         self.assertEqual(self.errors, [])
 
     def test_pc_app_editor_and_look(self):
@@ -121,6 +157,11 @@ class Pages(unittest.TestCase):
         p.locator(".ed-side textarea").dispatch_event("change")
         p.locator(".ed-side input").first.fill("Record")
         p.locator(".ed-side input").first.dispatch_event("change")
+        p.wait_for_timeout(300)
+        self.assertEqual(p.locator(".ed-icon-now svg").count(), 1)          # picked by itself: circle-dot
+        p.locator(".ed-icon-q").fill("rocket")
+        p.wait_for_selector(".ed-icons button[title=rocket]")
+        p.locator(".ed-icons button[title=rocket]").click()
         # drag the first tile onto the last free cell
         tile = p.locator(".ed-grid .tile[data-id]").first
         tid = tile.get_attribute("data-id")
@@ -131,11 +172,13 @@ class Pages(unittest.TestCase):
         p.mouse.move(cell["x"] + 20, cell["y"] + 20, steps=6)
         p.mouse.up()
         p.locator(".ed-top button", has_text="Save").click()
+        p.wait_for_timeout(300)
         p.wait_for_selector(".ed-msg:has-text('Saved – the devices')")
         doc = json.loads(self.paths.LAYOUT.read_text())
         tiles = doc["profiles"]["*|landscape"]["pages"][0]["tiles"]
         rec = [t for t in tiles if t["kind"] == "button" and t["label"] == "Record"]
         self.assertEqual(rec[0]["action"], {"type": "cmd", "value": "obs --startrecording"})
+        self.assertEqual(rec[0]["icon"], "lucide:rocket")
         moved = next(t for t in tiles if t["id"] == tid)
         self.assertNotEqual((moved["x"], moved["y"]), (0, 0))
         # look: pick the Classic 98 style
@@ -143,6 +186,18 @@ class Pages(unittest.TestCase):
         p.locator(".style", has_text="Classic 98").click()
         p.wait_for_timeout(600)
         self.assertEqual(json.loads(self.paths.LOOK.read_text())["style"], "bevel")
+        p.locator(".kv select").filter(has_text="Beside the icon").select_option("right")
+        p.wait_for_timeout(600)
+        self.assertEqual(json.loads(self.paths.LOOK.read_text())["tiles"]["label"], "right")
+        # sounds: the examples are there, an upload adds one
+        p.locator("#nav button", has_text="Sounds").click()
+        p.wait_for_selector(".snd")
+        self.assertEqual(p.locator(".snd").count(), 4)
+        mp3 = self.home / "Airhorn.mp3"
+        mp3.write_bytes(b"ID3" + b"\0" * 2000)
+        p.locator("input[type=file]").set_input_files(str(mp3))
+        p.wait_for_function("document.querySelectorAll('.snd').length === 5")
+        self.assertTrue((self.paths.SOUNDS / "Airhorn.mp3").is_file())
         p.locator("#nav button", has_text="Settings").click()
         p.wait_for_selector("text=Screensaver")
         self.assertEqual(self.errors, [])

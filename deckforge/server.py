@@ -18,9 +18,10 @@ import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
-from . import __version__, actions, adb, auth, compositor, devices, display, layouts, look, paths, prefs, setup, stats, terms, update
+from . import (__version__, actions, adb, audio, auth, compositor, devices, display, icons, layouts, look, paths, prefs,
+               setup, stats, terms, update)
 from .system import have, run
 
 STATIC = re.compile(r"^/static/([a-z0-9_-]+\.(?:js|css|svg|html))$")
@@ -101,17 +102,36 @@ class Base(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:
         pass
 
-    def reply(self, body: bytes, kind: str = "application/json", code: int = 200) -> None:
+    def reply(self, body: bytes, kind: str = "application/json", code: int = 200, cache: int = 0) -> None:
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", f"max-age={cache}" if cache else "no-store")
+        if kind.startswith("image/svg"):
+            self.send_header("Content-Security-Policy", "script-src 'none'")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
 
     def json(self, data, code: int = 200) -> None:
         self.reply(json.dumps(data, ensure_ascii=False).encode(), code=code)
+
+    def raw_body(self, limit: int) -> bytes | None:
+        """An upload (a sound, a picture): the bytes, or None when too big."""
+        try:
+            size = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            return None
+        if not 0 < size <= limit:
+            return None
+        return self.rfile.read(size)
+
+    def image(self, file: str, cache: int = 0) -> None:
+        f = Path(file) if file else None
+        kind = mimetypes.guess_type(file)[0] if file else None
+        if not f or not f.is_file() or not (kind or "").startswith("image/") or f.stat().st_size > 60 << 20:
+            return self.reply(b"", "image/png", 404)
+        self.reply(f.read_bytes(), kind, cache=cache)
 
     def body(self) -> dict:
         try:
@@ -134,6 +154,13 @@ class Base(BaseHTTPRequestHandler):
             return True
         if path == "/font":                                   # not secret – the page loads it without the token
             self.font()
+            return True
+        if path == "/wallpaper":                              # the one picked in Look, nothing else
+            self.image(look.wallpaper_file(), cache=86400)
+            return True
+        if path == "/api/icons":                              # the line icons (Lucide) for the icon pickers
+            self.reply(json.dumps({k: v[:2] for k, v in icons.catalog().items()}, separators=(",", ":")).encode(),
+                       cache=3600)
             return True
         if path in ("/", "/index.html"):
             path = "/static/" + self.page
@@ -184,6 +211,10 @@ class Base(BaseHTTPRequestHandler):
                        "display": serial in display.active() if serial else False})
         elif path == "/api/cava":
             self.cava()
+        elif path == "/api/sounds":
+            self.json({"sounds": audio.sounds()})
+        elif path == "/api/icon-guess":
+            self.json({"icon": icons.guess(q.get("type", "cmd"), q.get("value", "")[:500], q.get("label", "")[:40])})
         elif path.startswith("/api/term/") and path[10:] in self.df.terms:
             self.term(path[10:], q)
         else:
@@ -208,7 +239,9 @@ class DeckHandler(Base):
             doc = layouts.load()
             k = layouts.resolve(doc, device, q.get("o", "landscape"))
             d = devices.load(device) if device != "*" else devices.DEFAULT
-            return self.json({"key": k, "profile": layouts.public(doc["profiles"][k]), "look": look.current(),
+            prof = doc["profiles"][k]
+            return self.json({"key": k, "profile": layouts.public(prof), "look": look.current(),
+                              "icons": icons.drawings(icons.used(prof)), "emoji": icons.EMOJI,
                               "prefs": prefs.load(), "pin": self.df.pin.is_set(), "version": __version__,
                               "device": {"name": d.get("name", ""), "orientation": d.get("orientation", "landscape")}})
         if path == "/api/edit/doc":
@@ -234,8 +267,15 @@ class DeckHandler(Base):
             r = actions.press(tile, serial, self.port)
             return self.json({"ok": r.ok, "error": r.err[-300:] if not r.ok else ""}, 200 if r.ok else 500)
         if path.startswith("/api/media/") and path[11:] in actions.MEDIA:
-            r = run(actions.MEDIA[path[11:]])
+            r = audio.toggle_mic() if path[11:] == "mic" else run(actions.MEDIA[path[11:]])
             return self.json({"ok": r.ok})
+        if path == "/api/sound":                             # the soundboard widget: a sound by its file name
+            name = str(data.get("name", ""))
+            r = audio.stop() if name == "stop" else audio.play(name)
+            return self.json({"ok": r.ok, "error": r.err}, 200 if r.ok else 404)
+        if path == "/api/volume":
+            r = audio.set_volume(str(data.get("target", "")), data.get("value"))
+            return self.json({"ok": r.ok, "error": r.err}, 200 if r.ok else 400)
         if path == "/api/display/off":
             serial = str(data.get("device", ""))
             return self.json({"ok": display.stop(serial, log=lambda *_: None, port=self.port)})
@@ -271,10 +311,18 @@ class PcHandler(Base):
         path, q = self.split()
         if self.static(path):
             return
+        if path == "/api/image":                 # pictures for the wallpaper picker (<img> can't send headers)
+            ok = q.get("t", "") == self.df.token and q.get("path", "") in look.wallpapers() + [look.desktop_wallpaper()]
+            return self.image(q["path"], cache=3600) if ok else self.json({"error": "token"}, 403)
         if not self.authed():
             return self.json({"error": "token"}, 403)
         if self.common_get(path, q):
             return
+        if path == "/api/soundboard":
+            return self.json(self.soundboard())
+        if path == "/api/wallpapers":
+            return self.json({"files": look.wallpapers(), "desktop": look.desktop_wallpaper(),
+                              "folder": str(look.pictures_dir() / "Wallpapers")})
         if path == "/api/state":
             return self.json(self.state())
         if path == "/api/layout":
@@ -283,7 +331,8 @@ class PcHandler(Base):
             return self.json({"settings": look.settings(), "current": look.current(), "styles": look.STYLES,
                               "themes": {k: {"label": v["label"], "dark": v.get("dark", True),
                                              "colors": v["colors"]} for k, v in look.themes().items()},
-                              "keys": look.COLOR_KEYS, "desktop": (look.desktop() or ("", {}))[0]})
+                              "keys": look.COLOR_KEYS, "desktop": (look.desktop() or ("", {}))[0],
+                              "labels": look.LABELS, "icon_styles": look.ICON_STYLES, "wall_sources": look.WALL_SOURCES})
         if path == "/api/fonts":
             return self.json({"fonts": look.fonts()})
         if path == "/api/prefs":
@@ -301,6 +350,13 @@ class PcHandler(Base):
                               "display": setup.DISPLAY, "timeouts": setup.TIMEOUTS, "stay_on": setup.STAY_ON,
                               "apk": paths.APK.is_file()})
         self.json({"error": "not found"}, 404)
+
+    def soundboard(self) -> dict:
+        p = prefs.load()
+        return {"sounds": audio.sounds(), "mics": audio.microphones() if have("pactl") else [],
+                "active": have("pactl") and audio.active(), "real_mic": audio.real_mic() if have("pactl") else "",
+                "prefs": {k: v for k, v in p.items() if k.startswith("soundboard_")},
+                "missing": [x for x in ("pactl", "pw-play") if not have(x)], "folder": str(paths.SOUNDS)}
 
     def state(self) -> dict:
         live = self.df.manager.snapshot()
@@ -321,7 +377,7 @@ class PcHandler(Base):
         if not self.host_ok() or not self.authed():
             return self.json({"error": "forbidden"}, 403)
         path, _ = self.split()
-        data = self.body()
+        data = {} if path.endswith("/upload") else self.body()    # uploads are raw bytes
         if path == "/api/layout":
             try:
                 layouts.save(data.get("doc"))
@@ -335,6 +391,44 @@ class PcHandler(Base):
         if path == "/api/pin/reset":
             self.df.pin.reset()
             return self.json({"ok": True})
+        if path == "/api/sounds/upload":
+            name = audio.safe_name(unquote(self.headers.get("X-Filename", "")))
+            blob = self.raw_body(40 << 20)
+            if not name or blob is None:
+                return self.json({"error": "an .mp3, .ogg, .opus, .wav or .flac file up to 40 MB"}, 400)
+            paths.SOUNDS.mkdir(parents=True, exist_ok=True)
+            dest, n = paths.SOUNDS / name, 2
+            while dest.exists():
+                stem, ext = name.rsplit(".", 1)
+                dest, n = paths.SOUNDS / f"{stem} ({n}).{ext}", n + 1
+            dest.write_bytes(blob)
+            return self.json({"name": dest.name})
+        if path == "/api/sounds/delete":
+            f = audio.sound_path(str(data.get("name", "")))
+            if f:
+                f.unlink()
+            return self.json({"ok": bool(f)})
+        if path == "/api/sound":
+            name = str(data.get("name", ""))
+            r = audio.stop() if name == "stop" else audio.play(name)
+            return self.json({"ok": r.ok, "error": r.err})
+        if path == "/api/soundboard":
+            keys = ("soundboard_mic", "soundboard_default", "soundboard_hear", "soundboard_volume", "soundboard_source")
+            prefs.save({k: v for k, v in data.items() if k in keys})
+            lines: list[str] = []
+            audio.ensure(lines.append)
+            return self.json({**self.soundboard(), "log": lines})
+        if path == "/api/wallpaper/upload":
+            name = re.sub(r"[^\w .()-]", "_", unquote(self.headers.get("X-Filename", "")).split("/")[-1]).strip(" .")[:100]
+            blob = self.raw_body(60 << 20)
+            if not name.lower().endswith(look.IMAGE_EXT) or blob is None:
+                return self.json({"error": "a picture (png, jpg, webp, svg …) up to 60 MB"}, 400)
+            d = paths.CONF / "wallpapers"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / name).write_bytes(blob)
+            s = look.save({**look.settings(), "wallpaper": {**look.settings()["wallpaper"], "source": "file",
+                                                             "file": str(d / name)}})
+            return self.json({"settings": s, "current": look.current()})
         if path == "/api/update":
             why = update.start()
             return self.json({"error": why} if why else {"ok": True}, 409 if why else 200)
@@ -393,6 +487,7 @@ def serve(port: int = paths.DECK_PORT, pc_port: int = paths.PC_PORT, phone: bool
     except OSError as e:
         raise SystemExit(f"deckforge: cannot listen on {port}/{pc_port}: {e} (already running?)")
     layouts.load()                                         # takes deckforge 1's buttons over once
+    threading.Thread(target=audio.ensure, daemon=True).start()   # the soundboard's microphone
     if phone and have("adb"):
         threading.Thread(target=df.manager.run, daemon=True).start()
     threading.Thread(target=df.reap, daemon=True).start()

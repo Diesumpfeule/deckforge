@@ -64,3 +64,19 @@ body.pc{display:flex;background:var(--base);color:var(--text);font-size:14px;ove
 .log{font-family:monospace;font-size:12px;background:var(--crust);border-radius:8px;padding:10px;max-height:300px;overflow:auto;white-space:pre-wrap}
 #toast{position:fixed;right:18px;bottom:18px;z-index:30;padding:10px 14px;border-radius:8px;background:var(--surface);border:1px solid var(--accent);max-width:420px}
 #toast.bad{border-color:var(--red)}
+/* look: icons, wallpaper */
+.iconDemo{display:inline-flex;gap:8px;margin-left:6px;color:var(--accent)}.iconDemo .ic{font-style:normal;font-size:20px;line-height:1}
+.iconDemo .ic svg{width:20px;height:20px;stroke-width:var(--stroke,2)}
+.walls{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-top:10px}
+.wall{aspect-ratio:16/9;background:var(--mantle) center/cover no-repeat;border:2px solid var(--surface2);border-radius:8px;cursor:pointer;padding:0}
+.wall.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.wall.add{color:var(--subtext);font:inherit}
+.style .demo .ic svg{width:1em;height:1em;stroke-width:var(--stroke,2)}
+/* sounds */
+.drop{border:2px dashed var(--surface2);border-radius:10px;padding:16px;text-align:center;color:var(--subtext);cursor:pointer}
+.drop.on{border-color:var(--accent);color:var(--accent)}
+.soundlist{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.snd{display:flex;align-items:center;gap:10px;padding:4px 8px;border:1px solid var(--surface2);border-radius:8px;background:var(--mantle)}
+.snd .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.snd .sz{color:var(--overlay);font-size:12px}
+.snd button{display:flex;align-items:center;padding:5px 8px}.snd .ic{font-style:normal;line-height:1}.snd .ic svg{width:16px;height:16px;stroke-width:2}
+.pc .hint{color:var(--overlay);font-size:12px}

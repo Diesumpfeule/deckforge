@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-MODULES = ["paths", "store", "system", "adb", "compositor", "look", "layouts", "prefs", "devices", "net", "setup",
+MODULES = ["paths", "store", "system", "icons", "adb", "compositor", "look", "layouts", "prefs", "devices", "net", "setup",
            "display", "actions", "auth", "stats", "terms", "update", "server", "gui"]
 
 

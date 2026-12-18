@@ -15,6 +15,9 @@ Stream deck, system monitor, screensaver and second screen for an old Android ph
 | `deckforge/look.py` | Palette from swayforge/hyprforge or bundled theme, style from the desktop bar layout, overrides |
 | `deckforge/actions.py` | Tile actions (`cmd`, `wm`, `keys` via wtype, `media`, `page`, `display`, `screensaver`) |
 | `deckforge/stats.py`, `terms.py` | CPU/GPU/RAM/disks/net/media samples; btop in tmux → HTML; cava raw stream |
+| `deckforge/icons.py` | Lucide line icons (`data/icons.json`), emoji → icon, `guess()` from command/.desktop/label |
+| `deckforge/audio.py` | Soundboard (sounds folder, `pw-play`), deckforge-Mic (null sink + mic loopback + remap source via `pactl`, default source), volume |
+| `tools/` | `make_icons.py` (icons.json from a Lucide checkout), `make_sounds.py` (example sounds) |
 | `deckforge/update.py` | Version names and one-click update like swayforge (git pull with stash/backup branch, `install.sh --update`, detached because the server restarts) |
 | `deckforge/gui.py` | Window: GTK4 + WebKit 6, else a Chromium `--app` window, else the browser |
 | `deckforge/web/` | Plain JS/CSS, no build: `deck.*` (device page), `editor.*` (layout editor, PC and device), `pc.*` (PC app), `widgets.js`, `grid.js` |
@@ -27,7 +30,7 @@ Stream deck, system monitor, screensaver and second screen for an old Android ph
 
 ## Data model
 
-Layout `{"version":2,"profiles":{"<device|*>|<landscape|portrait>": {cols, rows, nav, clock, pages:[{name, tiles}]}}}`. Tile `{id, x, y, w, h, kind: button|widget, label, icon, color, action{type,value} | widget, opts}`. Resolution: device + orientation → `*` + orientation → defaults. The deck API strips values of `cmd`/`wm`/`keys`; pressing goes by tile id.
+Layout `{"version":2,"profiles":{"<device|*>|<landscape|portrait>": {cols, rows, nav, clock, pages:[{name, tiles, wallpaper}]}}, "added":[…]}`. Tile `{id, x, y, w, h, kind: button|widget, label, icon ("lucide:<name>" or ≤ 8 characters), color, action{type,value} | widget, opts}`. `added` remembers default pages put into existing layouts once (the Soundboard page). Resolution: device + orientation → `*` + orientation → defaults. The deck API strips values of `cmd`/`wm`/`keys`; pressing goes by tile id.
 
 ## Security model
 
@@ -43,6 +46,8 @@ Loopback only; Host header check; POSTs need `X-Deckforge: 1`; PC API needs the 
 A Galaxy Tab A7 (Android 12, no Play Store updates) has WebView 99. Device-side files (`deck.*`, `editor.*`, `widgets.js`, `grid.js`, `common.css`) must not use newer features: no `AbortSignal.timeout`, no container query units (tiles get `--cw`/`--ch` from a ResizeObserver), no `color-mix()` (the CSS uses `var(--mx-<a>-<b>-<percent>)`, computed in `widgets.js`). `tests/test_update.py` checks this.
 
 ## Unverified / open
+
+- deckforge-Mic (pactl modules, default source switch, Discord) and `pw-play` with MP3 (needs libsndfile ≥ 1.1) are only tested with a fake `pactl`.
 
 - v2 has **not** run on a real device, real Sway/Hyprland session, wayvnc or AVNC yet.
 - Hyprland headless output and monitor rule syntax (Lua config via `hyprctl eval`, fallback `keyword monitor`).

@@ -3,6 +3,7 @@ import json
 import threading
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from unittest import mock
 
@@ -49,6 +50,54 @@ class Servers(unittest.TestCase):
         return code, json.loads(body)
 
     DECK = {"X-Deckforge": "1"}
+
+    def raw(self, port, path, blob, headers):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST", data=blob,
+                                     headers={"Host": f"127.0.0.1:{port}", **headers})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    def test_sounds_icons_wallpaper(self):
+        from deckforge import audio, look, paths
+        tok = {"X-Deckforge-Token": self.df.token}
+        played = []
+        mock.patch.object(audio, "have", lambda x: x == "pw-play").start()
+        mock.patch.object(audio, "POPEN", side_effect=lambda argv, **kw: played.append(argv) or mock.Mock(poll=lambda: 0)).start()
+        # the device: the list, play by name only, volume
+        code, d = self.jcall(self.port, "/api/sounds")
+        self.assertEqual([s["name"] for s in d["sounds"]], ["Ba-dum-tss.wav", "Buzzer.wav", "Ding.wav", "Tada.wav"])
+        self.assertEqual(self.jcall(self.port, "/api/sound", {"name": "Ding.wav"}, self.DECK)[0], 200)
+        self.assertEqual(self.jcall(self.port, "/api/sound", {"name": "../../.bashrc"}, self.DECK)[0], 404)
+        self.assertEqual(len(played), 1)
+        self.assertEqual(self.jcall(self.port, "/api/volume", {"target": "output", "value": 40}, self.DECK)[0], 200)
+        self.assertTrue(self.fake.has(r"wpctl set-volume -l 1.5 @DEFAULT_AUDIO_SINK@ 40%"))
+        # the PC app: upload (only sounds, a harmless name), delete
+        code, d = self.raw(self.pc_port, "/api/sounds/upload", b"ID3" + b"0" * 100, {**tok, "X-Filename": "..%2F..%2Fhorn.mp3"})
+        self.assertEqual((code, d["name"]), (200, "horn.mp3"))
+        self.assertTrue((paths.SOUNDS / "horn.mp3").is_file())
+        self.assertEqual(self.raw(self.pc_port, "/api/sounds/upload", b"#!/bin/sh", {**tok, "X-Filename": "x.sh"})[0], 400)
+        self.assertEqual(self.raw(self.pc_port, "/api/sounds/upload", b"x", {"X-Filename": "y.mp3"})[0], 403)
+        self.assertEqual(self.jcall(self.pc_port, "/api/sounds/delete", {"name": "horn.mp3"}, tok)[1], {"ok": True})
+        # icons for the pickers, line icons in the device's layout
+        code, icons = self.jcall(self.port, "/api/icons")
+        self.assertIn("gamepad-2", icons)
+        code, d = self.jcall(self.port, "/api/deck?device=*")
+        self.assertIn("gamepad-2", d["icons"])
+        self.assertEqual(self.jcall(self.pc_port, "/api/icon-guess?type=cmd&value=steam", None, tok)[1]["icon"], "lucide:gamepad-2")
+        # wallpaper: only the picked file; the picker's pictures only with the token and from the list
+        pic = self.home / "Pictures/Wallpapers/a.png"
+        pic.parent.mkdir(parents=True)
+        pic.write_bytes(b"\x89PNG" + b"0" * 50)
+        self.assertEqual(self.call(self.port, "/wallpaper")[0], 404)
+        look.save({"wallpaper": {"source": "file", "file": str(pic)}})
+        self.assertEqual(self.call(self.port, "/wallpaper"), (200, pic.read_bytes()))
+        q = f"/api/image?path={urllib.parse.quote(str(pic))}"
+        self.assertEqual(self.call(self.pc_port, q)[0], 403)
+        self.assertEqual(self.call(self.pc_port, q + "&t=" + self.df.token)[0], 200)
+        self.assertEqual(self.call(self.pc_port, f"/api/image?path=/etc/passwd&t={self.df.token}")[0], 403)
 
     def test_device_page_and_layout(self):
         code, body = self.call(self.port, "/")

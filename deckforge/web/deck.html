@@ -14,16 +14,17 @@ body{position:fixed;inset:0;padding:var(--gap)}
 #nav{display:flex;gap:var(--gap);flex:none;align-items:stretch}
 #app.nav-left #nav,#app.nav-right #nav{flex-direction:column;width:clamp(64px,11vw,140px)}
 #app.nav-hidden #nav{display:none}
-#nav button{flex:1;font:inherit;font-size:clamp(11px,1.6vmin,18px);padding:.55em .4em;min-width:0;color:var(--text);background:var(--surface);
+#nav button{flex:1;font:inherit;font-size:clamp(11px,1.6vmin,18px);padding:.55em .4em;min-width:0;color:var(--text);background:var(--t-surface);
   border:2px solid var(--surface2);border-radius:var(--radius);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #nav button.on{border-color:var(--accent);color:var(--accent)}
-#nav .tool{flex:0 0 auto;min-width:2.8em}
+#nav .tool{flex:0 0 auto;min-width:2.8em;display:flex;align-items:center;justify-content:center}
+#nav .tool .ic{font-style:normal;font-size:1.25em;line-height:1}
 #nav .clock{flex:0 0 auto;align-self:center;padding:0 .6em;color:var(--subtext);font-size:clamp(12px,1.8vmin,20px)}
-.st-bevel #nav button{border-color:var(--bv-hi) var(--bv-dk) var(--bv-dk) var(--bv-hi);background:var(--bv-face);border-radius:0}
+.st-bevel #nav button{border-color:var(--bv-hi) var(--bv-dk) var(--bv-dk) var(--bv-hi);background:var(--t-bv-face);border-radius:0}
 .st-bevel #nav button.on{border-color:var(--bv-dk) var(--bv-hi) var(--bv-hi) var(--bv-dk);background:var(--bv-pressed);color:var(--text)}
 .st-terminal #nav button{background:transparent;border:1px solid var(--surface2);border-radius:0}
 .st-terminal #nav button.on{background:var(--accent);color:var(--base)}
-.st-glass #nav button{background-color:var(--mx-surface-clear-55);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(10px)}
+.st-glass #nav button{background-color:var(--t-mx-surface-clear-55);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(10px)}
 #grid{flex:1}
 #banner{position:fixed;left:50%;top:var(--gap);transform:translateX(-50%);z-index:4;display:flex;gap:1em;align-items:center;
   padding:.5em 1em;background:var(--surface);border:2px solid var(--accent);border-radius:var(--radius);font-size:clamp(12px,1.8vmin,18px)}
@@ -36,6 +37,7 @@ body{position:fixed;inset:0;padding:var(--gap)}
 </style>
 </head>
 <body class="df">
+<div class="df-wall" id="wall" hidden><i></i></div>
 <div id="app"><nav id="nav"></nav><div id="grid" class="grid"></div></div>
 <div id="banner" hidden><span>Second screen is on</span><button id="dispOff">Back to the deck</button></div>
 <div id="saver" hidden><canvas id="saverCanvas"></canvas><div class="sclock" id="saverClock"></div></div>

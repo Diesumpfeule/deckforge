@@ -20,6 +20,7 @@ OLD_BUTTONS = CONF / "buttons.json"       # deckforge 1 – taken over into the 
 DATA = XDG_DATA / "deckforge"
 APK = DATA / "deckforge.apk"              # the Android app (downloaded by install.sh, or built)
 CACHE = DATA / "cache"                    # AVNC for the second screen
+SOUNDS = DATA / "sounds"                  # the soundboard: drop .mp3/.ogg/.wav/.flac files here
 APP = DATA / "app"                        # the installed copy (install.sh); version.json says which commit
 SRC = DATA / "src"                        # where updates clone to when the installing copy is gone
 UPDATE_LOG = DATA / "update.log"          # the last update's output

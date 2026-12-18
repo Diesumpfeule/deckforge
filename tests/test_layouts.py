@@ -17,7 +17,7 @@ class Layouts(unittest.TestCase):
         self.assertEqual(set(doc["profiles"]), {"*|landscape", "*|portrait"})
         self.assertEqual(self.L.clean_doc(doc), doc)
         land = doc["profiles"]["*|landscape"]
-        self.assertEqual([p["name"] for p in land["pages"]], ["Deck", "Monitor", "btop", "Matrix", "Visualizer"])
+        self.assertEqual([p["name"] for p in land["pages"]], ["Deck", "Monitor", "btop", "Matrix", "Visualizer", "Soundboard"])
         self.assertTrue(self.paths.LAYOUT.exists())
         self.assertIn("LibreWolf", json.dumps(doc))
 

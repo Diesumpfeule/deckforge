@@ -14,7 +14,7 @@ import copy
 import re
 import secrets
 
-from . import paths
+from . import icons, paths
 from .store import read_json, write_json
 
 ORIENTATIONS = ("landscape", "portrait")
@@ -29,6 +29,7 @@ ACTIONS = {
     "page": "Go to page",
     "display": "Second screen on/off",
     "screensaver": "Screensaver now",
+    "sound": "Play a sound",                 # soundboard: a file from the sounds folder, or "stop"
 }
 SECRET_ACTIONS = {"cmd", "wm", "keys"}       # the device only sees that such a button exists
 # widget → (label, smallest w×h, options with their defaults)
@@ -46,9 +47,15 @@ WIDGETS: dict[str, tuple[str, tuple[int, int], dict]] = {
     "matrix": ("Matrix rain", (1, 1), {"speed": 1.0}),
     "visualizer": ("Visualizer", (1, 1), {"mirror": False}),
     "text": ("Text", (1, 1), {"text": "", "size": 1.0}),
+    "slider": ("Volume slider", (1, 1), {"target": "output"}),
+    "sounds": ("Soundboard", (1, 1), {"size": 1.0}),
 }
+# options that are a choice: widget → option → allowed values (the first is the default)
+CHOICES = {"slider": {"target": ("output", "mic", "soundboard")}}
+SLIDER_TARGETS = {"output": "Output volume", "mic": "Microphone", "soundboard": "Soundboard volume"}
 COLORS = ("", "accent", "accent2", "red", "green", "yellow", "orange", "blue", "magenta", "cyan")
 DEVICE = re.compile(r"^(\*|[A-Za-z0-9._:-]{1,64})$")
+SOUND = re.compile(r"(?!\.)[^/\\\x00-\x1f]{1,120}")      # a file name in the sounds folder, or "stop"
 LIMITS = {"cols": (1, 12), "rows": (1, 12), "pages": 12, "tiles": 96}
 
 
@@ -75,6 +82,8 @@ def _clean_opts(widget: str, raw) -> dict:
         elif isinstance(d, (int, float)):
             out[k] = float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else d
             out[k] = round(min(max(out[k], 0.1), 4.0), 2)
+        elif k in CHOICES.get(widget, {}):
+            out[k] = v if v in CHOICES[widget][k] else CHOICES[widget][k][0]
         else:
             out[k] = str(v)[:400]
     return out
@@ -95,8 +104,13 @@ def clean_tile(t, cols: int, rows: int, pages: int) -> dict:
         raise Invalid(f"tile {out['id']} is outside the grid")
     kind = t.get("kind")
     label, icon = str(t.get("label", "")).strip(), str(t.get("icon", "")).strip()
-    if len(label) > 32 or len(icon) > 8:
-        raise Invalid(f"tile {out['id']}: name up to 32, icon up to 8 characters")
+    if len(label) > 32:
+        raise Invalid(f"tile {out['id']}: name up to 32 characters")
+    if icon.startswith(icons.PREFIX):
+        if not icons.exists(icon[len(icons.PREFIX):]):
+            raise Invalid(f"tile {out['id']}: unknown icon {icon}")
+    elif len(icon) > 8:
+        raise Invalid(f"tile {out['id']}: icon up to 8 characters (or a line icon)")
     color = t.get("color", "")
     if color not in COLORS and not (isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color)):
         raise Invalid(f"tile {out['id']}: bad colour")
@@ -117,6 +131,8 @@ def clean_tile(t, cols: int, rows: int, pages: int) -> dict:
                 raise Invalid(f"button {label or out['id']}: that page doesn't exist")
         if typ in ("display", "screensaver"):
             value = ""
+        if typ == "sound" and not SOUND.fullmatch(value):
+            raise Invalid(f"button {label or out['id']}: pick a sound")
         out["action"] = {"type": typ, "value": value}
     elif kind == "widget":
         w = t.get("widget")
@@ -164,7 +180,10 @@ def clean_profile(p) -> dict:
                 if overlaps(a, b):
                     raise Invalid(f"page {name}: “{a['label'] or a.get('widget', '')}” and "
                                   f"“{b['label'] or b.get('widget', '')}” overlap")
-        out["pages"].append({"name": name, "tiles": clean})
+        wall = pg.get("wallpaper")                      # the Matrix page has its own black background
+        if not isinstance(wall, bool):
+            wall = not any(t.get("widget") == "matrix" for t in clean)
+        out["pages"].append({"name": name, "tiles": clean, "wallpaper": wall})
     return out
 
 
@@ -179,7 +198,8 @@ def clean_doc(raw) -> dict:
         profiles[k] = clean_profile(p)
     for o in ORIENTATIONS:                            # the defaults for every device always exist
         profiles.setdefault(key("*", o), default_profile(o))
-    return {"version": 2, "profiles": profiles}
+    added = [a for a in raw.get("added", []) if a in ADDITIONS] if isinstance(raw.get("added"), list) else []
+    return {"version": 2, "profiles": profiles, "added": added}
 
 
 # ── defaults ────────────────────────────────────────────────────────────
@@ -220,8 +240,41 @@ def default_profile(orientation: str, buttons: list[dict] | None = None) -> dict
                _widget(2, 4, 2, 1, "disks"), _widget(0, 5, 4, 2, "net")]
     full = lambda w: [_widget(0, 0, cols, rows, w)]
     return {"cols": cols, "rows": rows, "nav": "top", "clock": True, "pages": [
-        {"name": "Deck", "tiles": deck}, {"name": "Monitor", "tiles": mon}, {"name": "btop", "tiles": full("btop")},
-        {"name": "Matrix", "tiles": full("matrix")}, {"name": "Visualizer", "tiles": full("visualizer")}]}
+        {"name": "Deck", "tiles": deck, "wallpaper": True}, {"name": "Monitor", "tiles": mon, "wallpaper": True},
+        {"name": "btop", "tiles": full("btop"), "wallpaper": True},
+        {"name": "Matrix", "tiles": full("matrix"), "wallpaper": False},
+        {"name": "Visualizer", "tiles": full("visualizer"), "wallpaper": True},
+        soundboard_page(cols, rows)]}
+
+
+def soundboard_page(cols: int, rows: int) -> dict:
+    """All sounds of the sounds folder, a stop button, the soundboard's volume and your mic."""
+    if rows < 2 or cols < 2:
+        return {"name": "Soundboard", "tiles": [_widget(0, 0, cols, rows, "sounds")], "wallpaper": True}
+    y = rows - 1
+    tiles = [_widget(0, 0, cols, rows - 1, "sounds"),
+             _button(0, y, "Stop", icons.PREFIX + "square", "sound", "stop")]
+    if cols >= 4:
+        tiles += [_widget(1, y, cols - 2, 1, "slider", target="soundboard"), _widget(cols - 1, y, 1, 1, "mic")]
+    else:
+        tiles += [_widget(1, y, cols - 1, 1, "slider", target="soundboard")]
+    return {"name": "Soundboard", "tiles": tiles, "wallpaper": True}
+
+
+# things added to the defaults later: put into existing layouts once (doc["added"] remembers it)
+ADDITIONS = ("soundboard",)
+
+
+def _add_new_things(doc: dict) -> bool:
+    changed = False
+    if "soundboard" not in doc["added"]:
+        for p in doc["profiles"].values():
+            has = any(t.get("widget") == "sounds" for pg in p["pages"] for t in pg["tiles"])
+            if not has and len(p["pages"]) < LIMITS["pages"]:
+                p["pages"].append(soundboard_page(p["cols"], p["rows"]))
+        doc["added"].append("soundboard")
+        changed = True
+    return changed
 
 
 def _from_v1(old: list) -> list[dict]:
@@ -243,13 +296,17 @@ def load() -> dict:
     raw = read_json(paths.LAYOUT)
     if raw is not None:
         try:
-            return clean_doc(raw)
+            doc = clean_doc(raw)
         except Invalid:
-            pass                                       # broken by hand: the defaults (the file stays)
+            doc = None                                 # broken by hand: the defaults (the file stays)
+        if doc is not None:
+            if _add_new_things(doc):
+                write_json(paths.LAYOUT, doc)
+            return doc
     old = read_json(paths.OLD_BUTTONS)
     buttons = _from_v1(old) if old is not None else None
     doc = {"version": 2, "profiles": {key("*", o): default_profile(o, copy.deepcopy(buttons) if buttons else None)
-                                      for o in ORIENTATIONS}}
+                                      for o in ORIENTATIONS}, "added": list(ADDITIONS)}
     if raw is None:
         write_json(paths.LAYOUT, doc)
     return doc
@@ -257,6 +314,7 @@ def load() -> dict:
 
 def save(raw) -> dict:
     doc = clean_doc(raw)
+    doc["added"] = list(ADDITIONS)                   # what's saved now is what you want
     write_json(paths.LAYOUT, doc)
     return doc
 
@@ -291,4 +349,6 @@ def catalog() -> dict:
     """For the editors: what tiles can be."""
     return {"actions": ACTIONS, "media": MEDIA, "colors": COLORS, "navs": NAVS, "limits": LIMITS,
             "widgets": {k: {"label": v[0], "min": v[1], "opts": v[2]} for k, v in WIDGETS.items()},
+            "choices": {w: {o: list(v) for o, v in c.items()} for w, c in CHOICES.items()},
+            "slider_targets": SLIDER_TARGETS, "emoji": icons.EMOJI,
             "defaults": {o: default_profile(o) for o in ORIENTATIONS}}

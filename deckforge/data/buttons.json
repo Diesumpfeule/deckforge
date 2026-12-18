@@ -1,47 +1,47 @@
 [
  {
   "label": "LibreWolf",
-  "icon": "🌐",
+  "icon": "lucide:globe",
   "command": "librewolf"
  },
  {
   "label": "Steam",
-  "icon": "🎮",
+  "icon": "lucide:gamepad-2",
   "command": "steam"
  },
  {
   "label": "Discord",
-  "icon": "💬",
+  "icon": "lucide:message-circle",
   "command": "flatpak run com.discordapp.Discord"
  },
  {
   "label": "Prism",
-  "icon": "⛏",
+  "icon": "lucide:pickaxe",
   "command": "flatpak run org.prismlauncher.PrismLauncher"
  },
  {
   "label": "Heroic",
-  "icon": "🦸",
+  "icon": "lucide:swords",
   "command": "heroic"
  },
  {
   "label": "VSCodium",
-  "icon": "📝",
+  "icon": "lucide:code",
   "command": "flatpak run com.vscodium.codium"
  },
  {
   "label": "Terminal",
-  "icon": "⌨",
+  "icon": "lucide:terminal",
   "command": "kitty"
  },
  {
   "label": "Files",
-  "icon": "📁",
+  "icon": "lucide:folder",
   "command": "thunar"
  },
  {
   "label": "Obsidian",
-  "icon": "🗒",
+  "icon": "lucide:notebook-pen",
   "command": "flatpak run md.obsidian.Obsidian"
  }
 ]
