@@ -1,0 +1,98 @@
+/* deckforge – look of the deck tiles (device page and the editors' preview).
+   Colours come from swayforge/hyprforge or your own (CSS variables set by widgets.js), the tile style
+   from your desktop's bar layout or your pick: body/container class st-<style>. */
+:root{--crust:#11111b;--mantle:#181825;--base:#1e1e2e;--surface:#313244;--surface2:#45475a;--overlay:#6c7086;
+  --text:#cdd6f4;--subtext:#a6adc8;--accent:#cba6f7;--accent2:#89b4fa;--red:#f38ba8;--green:#a6e3a1;--yellow:#f9e2af;
+  --orange:#fab387;--blue:#89b4fa;--magenta:#f5c2e7;--cyan:#94e2d5;--radius:6px;--gap:6px;--font:monospace;--fs:1;--u:100px;
+  --bv-face:#3a3c4e;--bv-hi:#8d90a8;--bv-lo:#1b1b29;--bv-dk:#11111b;--bv-pressed:#2a2b3b;--bv-title:#cba6f7;--bv-title2:#7d6a9e}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+.df{font-family:var(--font),monospace;color:var(--text)}
+
+/* ── grid + tiles ───────────────────────────────────────────── */
+.grid{display:grid;gap:var(--gap);min-height:0;min-width:0}
+.tile{position:relative;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:calc(var(--u)*.05);background:var(--surface);color:var(--text);border:2px solid var(--surface2);
+  border-radius:var(--radius);padding:calc(var(--u)*.06);font-size:calc(var(--u)*.13*var(--fs));line-height:1.15;
+  --tc:var(--accent);user-select:none;-webkit-user-select:none}
+.tile.btn{cursor:pointer;touch-action:manipulation}
+.tile{container-type:size}
+.tile .ic{font-style:normal;font-size:min(calc(var(--u)*.36),42cqh,46cqw);line-height:1;color:var(--tc)}
+.tile .lb{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.tile.btn:active,.tile.btn.down{background:var(--surface2);border-color:var(--tc)}
+.tile.btn.fail{animation:df-fail .5s}
+@keyframes df-fail{30%{border-color:var(--red)}60%{transform:translateX(3px)}}
+.tile.wide .ic{font-size:min(calc(var(--u)*.42),42cqh,46cqw)}
+
+/* widgets */
+.w{align-items:stretch;justify-content:flex-start;padding:calc(var(--u)*.07)}
+.w h3{flex:none;font-size:calc(var(--u)*.11*var(--fs));font-weight:normal;color:var(--accent2);text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;overflow:hidden}
+.w .big{flex:none;font-size:min(calc(var(--u)*.3*var(--fs)),20cqw);color:var(--tc);line-height:1;white-space:nowrap}
+.w .row{flex:none;display:flex;justify-content:space-between;gap:.5em;color:var(--subtext);white-space:nowrap;overflow:hidden}
+.w .bar{height:calc(var(--u)*.06);min-height:4px;background:var(--surface2);flex:none;border-radius:calc(var(--radius)/3)}
+.w .bar b{display:block;height:100%;background:var(--tc);border-radius:inherit}
+.w canvas{width:100%;flex:1;min-height:12px;display:block}
+.w .hot{color:var(--red)}
+.w .cores{display:flex;gap:2px;height:calc(var(--u)*.22);align-items:flex-end;flex:none}
+.w .cores b{flex:1;background:var(--accent2);min-height:1px}
+.w.full{padding:0;border:none;background:#000}
+.w.full canvas{position:absolute;inset:0;width:100%;height:100%}
+.w pre{font-family:var(--font),monospace;line-height:1.15;white-space:pre;overflow:hidden;align-self:flex-start}
+.w.clock{align-items:center;justify-content:center}
+.w.clock .big{font-size:min(calc(var(--u)*.38*var(--fs)),21cqw,48cqh)}
+.w.media .title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--subtext)}
+.w .ctl{display:flex;gap:var(--gap);flex:1;min-height:0}
+.w .ctl button{flex:1;font:inherit;font-size:calc(var(--u)*.22);color:var(--text);background:var(--surface2);border:none;
+  border-radius:calc(var(--radius)*.7);cursor:pointer;min-width:0}
+.w .ctl button:active{background:var(--tc);color:var(--base)}
+.w.sound{align-items:center;justify-content:center;cursor:pointer}
+.w.sound .ic{font-size:min(calc(var(--u)*.34),40cqh,46cqw);color:var(--tc)}
+.w.sound.muted{border-color:var(--red)}.w.sound.muted .ic{color:var(--red)}
+.w.text{align-items:center;justify-content:center;text-align:center;white-space:pre-wrap}
+
+/* ── styles ─────────────────────────────────────────────────── */
+/* islands – modern, win11, touch */
+.st-islands .tile{border:none;box-shadow:0 calc(var(--u)*.03) calc(var(--u)*.12) rgba(0,0,0,.35);background:var(--surface)}
+.st-islands .tile.btn:active{transform:scale(.96);background:var(--surface2)}
+/* glass – glass, win7 */
+.st-glass{background:radial-gradient(120% 90% at 20% 0%,color-mix(in srgb,var(--accent) 28%,var(--base)) 0%,var(--base) 60%,var(--crust) 100%)}
+.st-glass .tile{background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.03) 45%,rgba(0,0,0,.08));
+  background-color:color-mix(in srgb,var(--surface) 55%,transparent);border:1px solid rgba(255,255,255,.22);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 1px rgba(255,255,255,.25),0 4px 18px rgba(0,0,0,.3)}
+.st-glass .tile.btn:active{background-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+/* bevel – classic 98 */
+.st-bevel{--radius:0px}
+.st-bevel .tile{background:var(--bv-face);border:2px solid;border-color:var(--bv-hi) var(--bv-dk) var(--bv-dk) var(--bv-hi);
+  box-shadow:inset -1px -1px var(--bv-lo),inset 1px 1px var(--bv-face);border-radius:0}
+.st-bevel .tile.btn:active,.st-bevel .tile.btn.down{border-color:var(--bv-dk) var(--bv-hi) var(--bv-hi) var(--bv-dk);background:var(--bv-pressed)}
+.st-bevel .w{border-color:var(--bv-lo) var(--bv-hi) var(--bv-hi) var(--bv-lo)}
+.st-bevel .w h3{background:linear-gradient(90deg,var(--bv-title),var(--bv-title2));color:#fff;padding:1px 4px;margin:-1px -1px 2px}
+.st-bevel .w .ctl button{border:2px solid;border-color:var(--bv-hi) var(--bv-dk) var(--bv-dk) var(--bv-hi);background:var(--bv-face);border-radius:0}
+/* luna – XP */
+.st-luna .tile{border-radius:calc(var(--radius) + 2px);border:1px solid color-mix(in srgb,var(--accent) 55%,#000);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 38%,var(--surface)) 0%,var(--surface) 46%,color-mix(in srgb,var(--surface) 85%,#000) 100%);
+  box-shadow:inset 0 1px rgba(255,255,255,.4)}
+.st-luna .w h3{color:var(--text)}
+/* terminal – wired */
+.st-terminal{background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px),var(--base)}
+.st-terminal .tile{background:transparent;border:1px solid var(--accent);border-radius:0;text-transform:uppercase}
+.st-terminal .tile .lb::before{content:"[ "}.st-terminal .tile .lb::after{content:" ]"}
+.st-terminal .tile.btn:active{background:var(--accent);color:var(--base)}.st-terminal .tile.btn:active .ic{color:var(--base)}
+.st-terminal .w{border-color:var(--surface2)}.st-terminal .w h3::before{content:"> "}
+/* gothic – cathedral */
+.st-gothic .tile{border:3px double var(--accent2);background:radial-gradient(circle at 50% 0%,color-mix(in srgb,var(--accent) 14%,var(--surface)),var(--surface) 70%)}
+.st-gothic .tile::before,.st-gothic .tile::after{content:"✠";position:absolute;top:2px;font-size:calc(var(--u)*.09);color:var(--accent2);opacity:.7}
+.st-gothic .tile::before{left:4px}.st-gothic .tile::after{right:4px}
+.st-gothic .w.full::before,.st-gothic .w.full::after{content:none}
+/* horror – dread */
+.st-horror .tile{background:color-mix(in srgb,var(--surface) 70%,#000);border:1px solid color-mix(in srgb,var(--red) 45%,transparent);
+  box-shadow:0 0 calc(var(--u)*.1) color-mix(in srgb,var(--red) 30%,transparent),inset 0 0 calc(var(--u)*.15) rgba(0,0,0,.6)}
+.st-horror .tile.btn:active{animation:df-flicker .25s steps(2) 2}
+@keyframes df-flicker{50%{filter:brightness(1.8) saturate(1.4)}}
+/* chrome – metalheart */
+.st-chrome .tile{color:var(--crust);border:1px solid var(--overlay);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--text) 85%,#fff) 0%,var(--subtext) 48%,var(--overlay) 52%,color-mix(in srgb,var(--text) 70%,var(--subtext)) 100%);
+  box-shadow:inset 0 1px rgba(255,255,255,.7),0 2px 8px rgba(0,0,0,.4)}
+.st-chrome .tile::after{content:"";position:absolute;left:8%;right:8%;top:4%;height:34%;border-radius:999px;background:linear-gradient(rgba(255,255,255,.55),rgba(255,255,255,0));pointer-events:none}
+.st-chrome .w h3{color:var(--crust)}.st-chrome .w .row{color:color-mix(in srgb,var(--crust) 75%,transparent)}
+.st-chrome .w.full::after{content:none}

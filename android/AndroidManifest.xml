@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.deckforge"
-    android:versionCode="1" android:versionName="1.0">
+    android:versionCode="2" android:versionName="2.0">
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="deckforge" android:usesCleartextTraffic="true" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape" android:turnScreenOn="true" android:windowSoftInputMode="adjustPan"
+            android:turnScreenOn="true" android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
             <intent-filter>

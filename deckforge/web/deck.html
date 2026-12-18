@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>deckforge</title>
+<link rel="stylesheet" href="/static/common.css">
+<link rel="stylesheet" href="/static/editor.css">
+<style>
+html,body{height:100%;overflow:hidden;background:var(--base)}
+body{position:fixed;inset:0;padding:var(--gap)}
+#app{position:absolute;inset:var(--gap);display:flex;flex-direction:column;gap:var(--gap)}
+#app.nav-bottom{flex-direction:column-reverse}#app.nav-left{flex-direction:row}#app.nav-right{flex-direction:row-reverse}
+#nav{display:flex;gap:var(--gap);flex:none;align-items:stretch}
+#app.nav-left #nav,#app.nav-right #nav{flex-direction:column;width:clamp(64px,11vw,140px)}
+#app.nav-hidden #nav{display:none}
+#nav button{flex:1;font:inherit;font-size:clamp(11px,1.6vmin,18px);padding:.55em .4em;min-width:0;color:var(--text);background:var(--surface);
+  border:2px solid var(--surface2);border-radius:var(--radius);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nav button.on{border-color:var(--accent);color:var(--accent)}
+#nav .tool{flex:0 0 auto;min-width:2.8em}
+#nav .clock{flex:0 0 auto;align-self:center;padding:0 .6em;color:var(--subtext);font-size:clamp(12px,1.8vmin,20px)}
+.st-bevel #nav button{border-color:var(--bv-hi) var(--bv-dk) var(--bv-dk) var(--bv-hi);background:var(--bv-face);border-radius:0}
+.st-bevel #nav button.on{border-color:var(--bv-dk) var(--bv-hi) var(--bv-hi) var(--bv-dk);background:var(--bv-pressed);color:var(--text)}
+.st-terminal #nav button{background:transparent;border:1px solid var(--surface2);border-radius:0}
+.st-terminal #nav button.on{background:var(--accent);color:var(--base)}
+.st-glass #nav button{background-color:color-mix(in srgb,var(--surface) 55%,transparent);border:1px solid rgba(255,255,255,.22);backdrop-filter:blur(10px)}
+#grid{flex:1}
+#banner{position:fixed;left:50%;top:var(--gap);transform:translateX(-50%);z-index:4;display:flex;gap:1em;align-items:center;
+  padding:.5em 1em;background:var(--surface);border:2px solid var(--accent);border-radius:var(--radius);font-size:clamp(12px,1.8vmin,18px)}
+#banner button{font:inherit;padding:.3em .9em;background:var(--accent);color:var(--base);border:none;border-radius:var(--radius)}
+#saver{position:fixed;inset:0;z-index:8;background:#000;display:flex;align-items:center;justify-content:center}
+#saver canvas{position:absolute;inset:0;width:100%;height:100%}
+#saver .sclock{position:relative;font-size:18vmin;color:var(--accent);font-family:var(--font),monospace}
+#offline{position:fixed;inset:0;z-index:9;background:#000;color:#777;display:none;align-items:center;justify-content:center;font:16px monospace}
+#editor{position:fixed;inset:0;z-index:6;background:var(--base)}
+</style>
+</head>
+<body class="df">
+<div id="app"><nav id="nav"></nav><div id="grid" class="grid"></div></div>
+<div id="banner" hidden><span>Second screen is on</span><button id="dispOff">Back to the deck</button></div>
+<div id="saver" hidden><canvas id="saverCanvas"></canvas><div class="sclock" id="saverClock"></div></div>
+<div id="editor" hidden></div>
+<div id="offline">PC not reachable</div>
+<script src="/static/grid.js"></script>
+<script src="/static/widgets.js"></script>
+<script src="/static/editor.js"></script>
+<script src="/static/deck.js"></script>
+</body>
+</html>
